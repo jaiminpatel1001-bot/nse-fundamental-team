@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import gateway, run, source as S
-from agents import judge, low_returns, sector_demand_analyst, stock_finder, theme_scout
+from agents import group_value, judge, low_returns, peg_ratio, sector_demand_analyst, stock_finder, theme_scout
 
 L = json.loads((S.ROOT / "limits.json").read_text())
 TODAY = date(2026, 12, 27)
@@ -91,6 +91,23 @@ class Team(unittest.TestCase):
         self.assertEqual(s["base"], round(100 * (g ** 3 / 1.12 ** 3 - 1)))
         self.assertTrue(s["low"] < s["base"] < s["high"])
 
+    def test_peg(self):
+        r = verdict()
+        self.assertEqual((r["peg"], r["profit_growth"]), (1.46, 20.5))  # 30 / 20.5
+        self.assertEqual(r["votes"]["valuation"]["verdict"], "mixed")
+        self.assertEqual(verdict(ratio("P/E", 18))["votes"]["valuation"]["verdict"], "good")
+        self.assertEqual(verdict(ratio("P/E", 60))["votes"]["valuation"]["verdict"], "weak")
+        def profit(first):
+            def f(d): d["income-statement?type=consolidated&time_period=yearly"]["income_statement"][2]["history"][3]["value"] = first
+            return f
+        self.assertEqual(verdict(profit(100))["votes"]["valuation"]["verdict"], "mixed")  # PEG 0.5, but 61% a year is doubted
+        shrunk = verdict(profit(500))
+        self.assertEqual((shrunk["peg"], shrunk["votes"]["valuation"]["verdict"]), (None, "weak"))
+        self.assertEqual(verdict(profit(-5))["votes"]["valuation"]["verdict"], "no data")
+        self.assertEqual(peg_ratio(None, {}), (None, None))
+        self.assertEqual(group_value([(10, 1), (20, 2), (90, 9), (-5, None)], L), dict(pe=20, pe_from=3, peg=2, peg_from=3))
+        self.assertIsNone(group_value([(10, 1), (20, None)], L)["peg"])
+
     def test_ttm_needs_all_quarters(self):
         # Apr-Sep 2025 = 4200 - 1150 - 1100 = 1950, worked out without last year's quarters
         q, y = {(2026, 9): 1300, (2026, 6): 1200, (2026, 3): 1150, (2025, 12): 1100}, {(2026, 3): 4200, (2025, 3): 3600}
@@ -151,6 +168,7 @@ class Team(unittest.TestCase):
         self.assertEqual([r["symbol"] for r in rows], ["A"])  # B and D only equal the middle company or are too big
         self.assertEqual(rows[0]["emerging"]["groups"], ["Nuclear", "Industrial Products"])
         self.assertEqual([(g["name"], g["stage"]) for g in groups], [("Nuclear", "Emerging"), ("Semiconductor", "Too few"), ("Industrial Products", "Emerging")])
+        self.assertEqual((groups[0]["pe"], groups[0]["peg"], groups[0]["peg_from"]), (30, 1.46, 4))
         self.assertIn("Emerging", run.page(dict(made_at="x", mode="emerging", source="y", funnel=None, groups=groups, stocks=rows)))
 
     def test_loss_company_size_from_book_value(self):

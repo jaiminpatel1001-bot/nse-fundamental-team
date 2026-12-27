@@ -83,17 +83,42 @@ def ownership_analyst(f, L):
     return ("good" if steady and known and fii + dii >= L["institution_rise_good"] else "mixed"), why
 
 
+def peg_ratio(pe, y_profit):
+    """(PEG, profit growth % a year over 3 years). PEG has no meaning for a loss or when profit has not grown."""
+    g3 = growth(y_profit, 36)
+    g = 100 * ((1 + g3 / 100) ** (1 / 3) - 1) if g3 is not None and g3 > -100 else None
+    return (pe / g if pe and pe > 0 and g and g > 0 else None), g
+
+
 def valuation_analyst(f, L):
-    """Low/base/high change versus today's price, from stated assumptions. Not a price target."""
-    pe, spe, g3 = f["pe"], f["sector_pe"], growth(f["y_profit"], 36)
-    if not pe or pe <= 0 or not spe or spe <= 0 or g3 is None or g3 <= -100:
-        return "no data", ["PE, sector PE or 3-year profit growth not available (or a loss)"], None
+    """PEG leads. The low/base/high range versus today's price can only hold a good PEG back. Not a price target."""
+    pe, spe = f["pe"], f["sector_pe"]
+    peg, g3 = peg_ratio(pe, f["y_profit"])
+    if not pe or pe <= 0 or g3 is None:
+        return "no data", ["PE or 3-year profit growth not available (or a loss)"], None
+    if peg is None:
+        check, text = -1, f"PEG not possible: profit changed {g3:+.1f}% a year over 3 years"
+    else:
+        check, text = band(peg, L["peg_good"], L["peg_weak"], "PEG {}", False)
+        text = f"PEG {peg:.2f} = PE {pe:.1f} / profit growth {g3:.1f}% a year over 3 years"
+        if g3 > L["peg_growth_doubt"]:
+            check, text = min(check, 0), text + ". Growth this high rarely lasts, so PEG looks cheaper than it is"
+    if not spe or spe <= 0:
+        return grade([check, None]), [text, "Sector PE not available, so no range"], None
     n, need = L["valuation_years"], 1 + L["valuation_required_return"] / 100
-    g = min(100 * ((1 + g3 / 100) ** (1 / 3) - 1), L["valuation_growth_cap"])
+    g = min(g3, L["valuation_growth_cap"])
     cases = {"low": (g - abs(g) / 2, 0.8 * min(pe, spe)), "base": (g, min(pe, spe)), "high": (g, max(pe, spe))}
     out = {k: round(100 * ((1 + a / 100) ** n * b / pe / need ** n - 1)) for k, (a, b) in cases.items()}
-    why = [f"PE {pe:.1f}, sector {spe:.1f}"] + [f"{k}: {out[k]:+d}% vs today, if profit grows {a:.0f}% a year for {n} years and PE ends at {b:.0f}" for k, (a, b) in cases.items()]
-    return ("good" if out["base"] >= 0 else "weak" if out["high"] < 0 else "mixed"), why, out
+    why = [text, f"PE {pe:.1f}, sector {spe:.1f}"] + [f"{k}: {out[k]:+d}% vs today, if profit grows {a:.0f}% a year for {n} years and PE ends at {b:.0f}" for k, (a, b) in cases.items()]
+    return grade([check, 0 if out["high"] < 0 else 1]), why, out
+
+
+def group_value(vals, L):
+    """vals: (pe, peg) of a group's companies. The middle one, so a single costly share does not decide it. Losses have no PE."""
+    out = {}
+    for name, got in (("pe", [v[0] for v in vals if v[0] and v[0] > 0]), ("peg", [v[1] for v in vals if v[1] is not None])):
+        out |= {name: round(median(got), 2) if len(got) >= L["group_min_companies"] else None, name + "_from": len(got)}
+    return out
 
 
 def fundamental_head(f, votes, L, today=None):
@@ -181,7 +206,9 @@ def judge(symbol, f, L, today=None):
     *val, scenario = valuation_analyst(f, L)
     votes["valuation"] = tuple(val)
     verdict, why = fundamental_head(f, votes, L, today)
+    peg, g3 = peg_ratio(f["pe"], f["y_profit"])
     return dict(symbol=symbol, verdict=verdict, why=why, sector=f["sector"], accounts=f["kind"], market_cap_cr=f["market_cap_cr"] and round(f["market_cap_cr"]),
                 results_of="%d-%02d" % max(f["q_profit"]) if f["q_profit"] else None, scenario=scenario,
+                pe=f["pe"], sector_pe=f["sector_pe"], peg=peg and round(peg, 2), profit_growth=None if g3 is None else round(g3, 1),
                 profit=[[f"FY{y % 100:02d}", round(v)] for (y, _), v in sorted(f["y_profit"].items())],
                 votes={k: dict(verdict=a, why=b) for k, (a, b) in votes.items()})

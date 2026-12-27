@@ -4,7 +4,7 @@ from collections import Counter
 from datetime import datetime
 
 import source
-from agents import emerging_player_finder, judge, low_returns, sales_speed, sector_demand_analyst, stock_finder, theme_scout
+from agents import emerging_player_finder, group_value, judge, low_returns, peg_ratio, sales_speed, sector_demand_analyst, stock_finder, theme_scout
 from source import ROOT, Stop
 
 ORDER = ["Strong", "Okay", "Weak", "No data"]
@@ -43,17 +43,20 @@ def find(api, uni, L, pledge):
 
 def emerging(api, uni, L, pledge, themes):
     """Themes and sectors whose sales are speeding up, and the smaller fast companies inside them."""
-    groups, seen = {}, {}
+    groups, seen, value = {}, {}, {}
     for i, (s, (isin, _)) in enumerate(sorted(uni.items()), 1):
         p = api.fetch(isin, "profile") or {}
         tags = theme_scout(p.get("company_profile"), themes)
-        speed = sales_speed(source.income(api, isin), L)
+        accounts = source.income(api, isin)
+        speed = sales_speed(accounts, L)
         if i == 25 and not seen and not groups:
             raise Stop("The first 25 stocks gave no usable data. Run: python run.py probe RELIANCE")
         for kind, name in [("theme", t) for t in tags] + ([("sector", p["sector"])] if p.get("sector") else []):
             groups.setdefault((kind, name), {})[s] = speed
         if speed:
             seen[s] = (speed, tags, p.get("sector"))
+            pe = source.ratios(api, isin)["pe"]
+            value[s] = pe, peg_ratio(pe, accounts["y_profit"])[0]
         if i % 50 == 0:
             print(f"{i} of {len(uni)} read", flush=True)
     heat = {k: sector_demand_analyst([v for v in m.values() if v], L) for k, m in groups.items()}
@@ -65,17 +68,17 @@ def emerging(api, uni, L, pledge, themes):
     rows = [dict(r, emerging=picked[r["symbol"]]) for r in check(api, uni, list(picked), L, pledge)
             if L["min_market_cap_cr"] <= (r["market_cap_cr"] or 0) <= L["player_max_market_cap_cr"]]
     order = ["Emerging", "Growing", "Early", "Slow", "Too few"]
-    out = [dict(kind=k, name=n, companies=len(groups[k, n]), **h) for (k, n), h in heat.items() if k == "theme" or h["stage"] in order[:3]]
+    out = [dict(kind=k, name=n, companies=len(groups[k, n]), **h, **group_value([value[s] for s in groups[k, n] if s in value], L)) for (k, n), h in heat.items()]
     out += [dict(kind="theme", name=t, companies=0, stage="Too few", measured=0) for t in themes if ("theme", t) not in heat]
     out.sort(key=lambda g: (g["kind"] != "theme", order.index(g["stage"]), -g.get("growth", 0)))
     return rows, out
 
 
-def save(rows, mode, funnel=None, groups=None):
+def save(rows, mode, L, funnel=None, groups=None):
     rows.sort(key=lambda r: (ORDER.index(r["verdict"]), -sum(v["verdict"] == "good" for v in r["votes"].values()), r["symbol"]))
     now = datetime.now().astimezone().isoformat(timespec="minutes")
     (ROOT / "out").mkdir(exist_ok=True)
-    data = dict(made_at=now, mode=mode, source="Upstox Fundamentals API", funnel=funnel, groups=groups, stocks=rows)
+    data = dict(made_at=now, mode=mode, source="Upstox Fundamentals API", peg_limits=[L["peg_good"], L["peg_weak"]], funnel=funnel, groups=groups, stocks=rows)
     target, tmp = ROOT / "out" / f"{mode}.json", ROOT / "out" / f"{mode}.tmp"
     tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
     tmp.replace(target)  # another program reading it never sees a half-written file
@@ -112,14 +115,14 @@ def main(argv=None):
             syms = list(dict.fromkeys(x.upper().removeprefix("NSE:") for x in o.symbols + text))
             if not syms:
                 raise Stop("Give stock symbols or --file")
-            save(check(api, uni, syms, L, pledge), "check")
+            save(check(api, uni, syms, L, pledge), "check", L)
         elif o.cmd == "emerging":
             themes = json.loads((ROOT / "themes.json").read_text(encoding="utf-8"))
             rows, groups = emerging(api, dict(sorted(uni.items())[:o.limit]), L, pledge, themes)
-            save(rows, "emerging", groups=groups)
+            save(rows, "emerging", L, groups=groups)
         else:
             rows, funnel = find(api, dict(sorted(uni.items())[:o.limit]), L, pledge)
-            save(rows, "find", funnel)
+            save(rows, "find", L, funnel)
     except (Stop, OSError) as e:
         sys.exit(f"STOPPED: {e}")
 

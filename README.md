@@ -12,10 +12,10 @@ Nine agents that read company accounts for NSE stocks. Fixed rules, no AI cost, 
 | Results Analyst | Sales, profit and margin against the same time last year; 3-year growth |
 | Balance Sheet Analyst | ROCE, liabilities against equity, profit turning into cash. Banks and finance companies get ROE and ROA instead |
 | Ownership Analyst | Promoter, FII and DII change in a year; pledge |
-| Valuation Analyst | Low / base / high against today's price, every assumption shown |
+| Valuation Analyst | PEG first (PE divided by 3-year profit growth: 1 or less is good, above 2 is weak), then low / base / high against today's price, every assumption shown |
 | Fundamental Head | Strong / Okay / Weak / No data |
 | Theme Scout | Reads each company's business description and tags it: nuclear, aerospace and defence, semiconductor and others in `themes.json` |
-| Sector Demand Analyst | Finds themes and sectors where sales are rising and speeding up |
+| Sector Demand Analyst | Finds themes and sectors where sales are rising and speeding up, with the PE and PEG of each group's middle company |
 | Emerging Player Finder | Smaller companies (₹1,000 to 20,000 crore) growing 25%+ and faster than their group's middle company and their own last year |
 
 Strong needs good results **and** a good balance sheet, with nothing weak. Results over 155 days old or missing evidence give No data. Pledge above 20% gives Weak.
@@ -69,8 +69,10 @@ To add a theme, add a line to `themes.json` with the words to look for. Avoid si
 ## Limits you must know
 
 - Emerging stages measure sales already reported. They do not predict demand, and order books, government policy and news are not read.
+- PEG uses past profit growth, not a forecast. Losses and shrinking profit have no PEG, and growth above 40% a year is never graded good, because a low starting year makes PEG look too cheap. PE can be up to 7 days old (`cache_days`).
+- A group's PE and PEG leave out companies without one, companies with sales under ₹100 crore, and groups with fewer than 3 usable companies.
 - A theme word in the description does not say how much of the company's sales comes from it. The page shows the matching words so you can judge.
-- `emerging` reads every company, so the first run can take 3 to 4 hours. Run it on a weekend; it can be stopped and continued.
+- `emerging` reads every company, so the first run can take 3 to 5 hours. Run it on a weekend; it can be stopped and continued.
 - Upstox gives no separate debt figure, so all liabilities (suppliers included) are compared with equity.
 - Upstox gives no pledge. Put `symbol,pledge_pct` rows in `pledge.csv`; without it every stock says "Pledge not checked".
 - Market cap is PE x last four quarters' profit, so loss-making companies are skipped by the finder.
