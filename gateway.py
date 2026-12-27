@@ -11,7 +11,7 @@ def fund_vote(stock, max_age_days=7, out=OUT, now=None):
     Always returns dict(verdict, why, made_at, votes); verdict is Strong / Okay / Weak / No data."""
     want = stock.strip().upper().split("|")[-1].removeprefix("NSE:")
     now, best, broken = now or datetime.now().astimezone(), None, []
-    for name in ("find.json", "check.json"):
+    for name in ("find.json", "check.json", "emerging.json"):
         try:
             d = json.loads((Path(out) / name).read_text(encoding="utf-8"))
             made = datetime.fromisoformat(d["made_at"])

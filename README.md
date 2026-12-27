@@ -1,6 +1,8 @@
-# NSE Fundamental Team
+# Charlie's Team
 
-Six agents that read company accounts for NSE stocks. Fixed rules, no AI cost, no orders.
+Named in honour of the investor Charlie Munger; not connected to him, his family or his companies.
+
+Nine agents that read company accounts for NSE stocks. Fixed rules, no AI cost, no orders.
 
 > **Personal use only.** This is the owner's private study tool. It is not investment advice or a recommendation to anyone, and its results are not published here. The verdicts are labels from fixed rules, not buy, sell or hold calls.
 
@@ -12,6 +14,9 @@ Six agents that read company accounts for NSE stocks. Fixed rules, no AI cost, n
 | Ownership Analyst | Promoter, FII and DII change in a year; pledge |
 | Valuation Analyst | Low / base / high against today's price, every assumption shown |
 | Fundamental Head | Strong / Okay / Weak / No data |
+| Theme Scout | Reads each company's business description and tags it: nuclear, aerospace and defence, semiconductor and others in `themes.json` |
+| Sector Demand Analyst | Finds themes and sectors where sales are rising and speeding up |
+| Emerging Player Finder | Smaller companies (₹1,000 to 20,000 crore) growing 25%+ and faster than their group's middle company and their own last year |
 
 Strong needs good results **and** a good balance sheet, with nothing weak. Results over 155 days old or missing evidence give No data. Pledge above 20% gives Weak.
 The limits in `limits.json` are the builder's starting values and are not backtested. Edit them there.
@@ -26,15 +31,16 @@ The limits in `limits.json` are the builder's starting values and are not backte
 
     python run.py find                      scan all NSE, then judge the shortlist
     python run.py find --limit 100          short trial
+    python run.py emerging                  themes, hot sectors and emerging players
     python run.py check TCS INFY            judge stocks you choose
     python run.py check --file picks.txt    judge a TradingView-style list (NSE:TCS,NSE:INFY)
 
-Results: `out/find.html`, `out/find.json`, `out/check.html`, `out/check.json`.
+Results: `out/find.html`, `out/find.json`, `out/emerging.html`, `out/emerging.json`, `out/check.html`, `out/check.json`.
 Answers are kept 7 days, so a stopped scan continues where it left off.
 
 Run by itself on weekdays at 7:10 pm:
 
-    schtasks /Create /TN "NSE Fundamental Team" /SC WEEKLY /D MON,TUE,WED,THU,FRI /ST 19:10 /TR "python \"C:\path\to\run.py\" find"
+    schtasks /Create /TN "Charlies Team" /SC WEEKLY /D MON,TUE,WED,THU,FRI /ST 19:10 /TR "python \"C:\path\to\run.py\" find"
 
 ## Connect another engine (gateway)
 
@@ -51,8 +57,20 @@ Run by itself on weekdays at 7:10 pm:
 Load it by path as shown, because plain names such as `agents` can clash with the other engine's own files.
 To judge the other engine's stocks, let it write them to a text file and run `python run.py check --file picks.txt` before it reads the votes.
 
+## Sector stages
+
+- **Emerging:** the middle company grows sales 15%+, at least half the companies do too, and growth is 5+ points faster than last year.
+- **Growing:** same, but not speeding up.
+- **Early:** the group as a whole is not there yet, but two or more companies are growing 25%+ and speeding up.
+- **Slow**, or **Too few** when under 3 companies could be measured.
+
+To add a theme, add a line to `themes.json` with the words to look for. Avoid single words with other meanings ("wafer" also finds biscuit makers).
+
 ## Limits you must know
 
+- Emerging stages measure sales already reported. They do not predict demand, and order books, government policy and news are not read.
+- A theme word in the description does not say how much of the company's sales comes from it. The page shows the matching words so you can judge.
+- `emerging` reads every company, so the first run can take 3 to 4 hours. Run it on a weekend; it can be stopped and continued.
 - Upstox gives no separate debt figure, so all liabilities (suppliers included) are compared with equity.
 - Upstox gives no pledge. Put `symbol,pledge_pct` rows in `pledge.csv`; without it every stock says "Pledge not checked".
 - Market cap is PE x last four quarters' profit, so loss-making companies are skipped by the finder.

@@ -1,0 +1,12 @@
+{
+  "Nuclear": ["nuclear", "atomic energy", "small modular reactor"],
+  "Aerospace and defence": ["aerospace", "avionics", "aircraft component", "aircraft part", "aircraft engine", "defence", "defense", "missile", "radar", "drone", "unmanned aerial", "satellite system", "satellite launch", "launch vehicle"],
+  "Semiconductor": ["semiconductor", "silicon wafer", "wafer fabrication", "chip design", "integrated circuit", "silicon carbide", "vlsi", "osat"],
+  "Electronics manufacturing": ["electronics manufacturing service", "electronic manufacturing service", "printed circuit board", "pcb"],
+  "Data centre": ["data centre", "data center"],
+  "Battery and energy storage": ["lithium ion", "battery energy storage", "energy storage system", "battery cell"],
+  "Green hydrogen": ["green hydrogen", "electrolyser", "electrolyzer"],
+  "Power grid": ["hvdc", "smart meter", "power transformer", "substation"],
+  "Robotics and automation": ["robotic", "industrial automation"],
+  "Rare earth and critical minerals": ["rare earth", "permanent magnet", "critical mineral"]
+}

@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import gateway, run, source as S
-from agents import judge, low_returns, stock_finder
+from agents import judge, low_returns, sector_demand_analyst, stock_finder, theme_scout
 
 L = json.loads((S.ROOT / "limits.json").read_text())
 TODAY = date(2026, 12, 27)
@@ -120,6 +120,42 @@ class Team(unittest.TestCase):
         self.assertEqual(rows[0]["profit"][-1], ["FY26", 420])
         with self.assertRaises(S.Stop):
             run.find(Fake({}), {f"D{i}": ("INE0", "") for i in range(30)}, L, {})
+
+    def test_theme_words(self):
+        T = json.loads((S.ROOT / "themes.json").read_text())
+        for text, want in {"Makes valves for nuclear power plants.": ["Nuclear"], "Precision aerospace and defence parts": ["Aerospace and defence"],
+                           "Lithium-ion cells; printed circuit boards": ["Electronics manufacturing", "Battery and energy storage"],
+                           "Chocolate wafers, potato chips and a satellite television channel": [], None: []}.items():
+            self.assertEqual(list(theme_scout(text, T)), want, text)
+        self.assertEqual(theme_scout("One two three four five six seven non-nuclear work", T), {"Nuclear": "two three four five six seven non-nuclear work"})
+
+    def test_sector_stages(self):
+        def stage(*s): return sector_demand_analyst(list(s), L)["stage"]
+        self.assertEqual(stage((40, 10), (30, 12), (20, 9)), "Emerging")
+        self.assertEqual(stage((20, 25), (18, 22), (17, 20)), "Growing")
+        self.assertEqual(stage((60, 10), (50, 5), (2, 3), (1, 2), (0, 4)), "Early")
+        self.assertEqual(stage((3, 5), (2, 4), (1, 9)), "Slow")
+        self.assertEqual(stage((90, 1)), "Too few")
+
+    def test_emerging_run(self):
+        class Many(Fake):  # A, B fast and speeding up, C slow, D fast but giant
+            def fetch(self, isin, name, **p):
+                d = copy.deepcopy(super().fetch(isin, name, **p))
+                if name == "profile": return dict(sector="Industrial Products", company_profile="Supplies nuclear equipment")
+                if name == "income-statement" and p["time_period"] == "quarterly" and isin != "C":
+                    for r in d["income_statement"]:
+                        for h in r["history"][:2]: h["value"] *= 1.4 if isin == "A" else 1.2
+                if name == "key-ratios" and isin == "D": d[0]["company_value"] = 90
+                return d
+        rows, groups = run.emerging(Many(GOOD), {x: (x, x) for x in "ABCD"}, L, {}, {"Nuclear": ["nuclear"], "Semiconductor": ["semiconductor"]})
+        self.assertEqual([r["symbol"] for r in rows], ["A"])  # B and D only equal the middle company or are too big
+        self.assertEqual(rows[0]["emerging"]["groups"], ["Nuclear", "Industrial Products"])
+        self.assertEqual([(g["name"], g["stage"]) for g in groups], [("Nuclear", "Emerging"), ("Semiconductor", "Too few"), ("Industrial Products", "Emerging")])
+        self.assertIn("Emerging", run.page(dict(made_at="x", mode="emerging", source="y", funnel=None, groups=groups, stocks=rows)))
+
+    def test_loss_company_size_from_book_value(self):
+        d = copy.deepcopy(GOOD); d["key-ratios"][0]["company_value"] = "-"; d["key-ratios"].append(dict(name="P/B", company_value="4", sector_value="3"))
+        self.assertEqual(S.full_facts(Fake(d), "INE0")["market_cap_cr"], 4000)
 
     def test_universe_keeps_only_company_shares(self):
         base = dict(segment="NSE_EQ", instrument_type="EQ", name="n")

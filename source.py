@@ -44,7 +44,7 @@ class Upstox:
         """The response's data, or None when Upstox has nothing for this stock."""
         path = f"{isin}/{name}" + ("?" + urllib.parse.urlencode(params) if params else "")
         row = self.db.execute("SELECT ts, body FROM cache WHERE path=?", (path,)).fetchone()
-        if row and time.time() - row[0] < self.limits["cache_days"] * 86400:
+        if row and time.time() - row[0] < self.limits["profile_cache_days" if name == "profile" else "cache_days"] * 86400:
             return json.loads(row[1])
         data = self._download(path)
         self.db.execute("REPLACE INTO cache VALUES(?,?,?)", (path, time.time(), json.dumps(data)))
@@ -161,7 +161,7 @@ def ratios(api, isin):
     """One call: enough for the Stock Finder's first cut."""
     k = api.fetch(isin, "key-ratios")
     pe, sector_pe = ratio(k, "pe")
-    return dict(pe=pe, sector_pe=sector_pe, roe=ratio(k, "roe")[0], roce=ratio(k, "roce")[0], roa=ratio(k, "roa")[0])
+    return dict(pe=pe, sector_pe=sector_pe, pb=ratio(k, "pb")[0], roe=ratio(k, "roe")[0], roce=ratio(k, "roce")[0], roa=ratio(k, "roa")[0])
 
 
 def income(api, isin):
@@ -190,6 +190,10 @@ def full_facts(api, isin, pledge=None):
              liabilities={p: v for r in sheet if (p := period(r.get("period"))) and (v := num(r.get("total_liability"))) is not None},
              promoter=series(hold, "promoters"), fii=series(hold, "fii"), dii={p: mf[p] + other[p] for p in mf.keys() & other.keys()},
              sector=(api.fetch(isin, "profile") or {}).get("sector"), pledge=pledge)
+    both = f["assets"].keys() & f["liabilities"].keys()
+    if f["market_cap_cr"] is None and f["pb"] and both:  # loss-making companies have no PE, so use price to book
+        equity = f["assets"][max(both)] - f["liabilities"][max(both)]
+        f["market_cap_cr"] = f["pb"] * equity if f["pb"] > 0 and equity > 0 else None
     f["financial"] = None if not f["sector"] else any(w in str(f["sector"]).lower() for w in FINANCIAL)
     return f
 

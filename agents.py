@@ -1,8 +1,10 @@
 """Fixed rules, no AI. Every agent returns (verdict, [reasons]); verdict is good / mixed / weak / no data."""
+import re
 from calendar import monthrange
 from datetime import date
+from statistics import median
 
-from source import growth, pct, versus_last_year
+from source import growth, pct, ttm, versus_last_year
 
 
 def grade(checks):
@@ -132,6 +134,46 @@ def low_returns(f, L):
     if f["roce"] is None and f["roe"] is None:
         return "no data"
     return "returns too low" if (f["roce"] or 0) < L["roce_good"] and (f["roe"] or 0) < L["bank_roe_good"] else None
+
+
+def theme_scout(text, themes):
+    """{theme: the words around the match}. A mention is not proof that the theme is a big part of sales."""
+    out = {}
+    for theme, words in themes.items():
+        m = re.search(r"\b(?:" + "|".join(r"[\W_]+".join(map(re.escape, w.split())) for w in words) + r")s?\b", text or "", re.I)
+        if m:
+            before, after = text[:m.start()], text[m.end():]
+            out[theme] = " ".join((re.search(r"(\S+\s+){0,6}\S*$", before)[0] + m[0] + re.match(r"\S*(\s+\S+){0,6}", after)[0]).split())
+    return out
+
+
+def sales_speed(f, L):
+    """(growth now, growth in the last full year) in percent; None for tiny companies, whose percentages mislead."""
+    if (ttm(f["q_sales"]) or 0) < L["player_min_sales_cr"]:
+        return None
+    now = pct(versus_last_year(f["q_sales"], f["y_sales"]))
+    return None if now is None else (now, growth(f["y_sales"], 12))
+
+
+def sector_demand_analyst(speeds, L):
+    """Reads demand from the sales of a theme's or sector's companies. It measures what has happened, it does not predict."""
+    n = len(speeds)
+    if n < L["group_min_companies"]:
+        return dict(stage="Too few", measured=n)
+    now, before = median(s[0] for s in speeds), [s[1] for s in speeds if s[1] is not None]
+    before = median(before) if before else None
+    breadth = 100 * sum(s[0] >= L["group_growth_good"] for s in speeds) / n
+    faster = before is not None and now - before >= L["group_speed_up"]
+    pioneers = sum(s[0] >= L["player_growth_good"] and s[1] is not None and s[0] - s[1] >= L["group_speed_up"] for s in speeds)
+    broad = now >= L["group_growth_good"] and breadth >= L["group_breadth_good"]
+    stage = "Emerging" if broad and faster else "Growing" if broad else "Early" if pioneers >= 2 else "Slow"
+    return dict(stage=stage, measured=n, growth=round(now, 1), before=None if before is None else round(before, 1), breadth=round(breadth))
+
+
+def emerging_player_finder(speed, groups, L):
+    """groups: the results of the company's own theme and sector. Must beat a live group's middle company and its own past."""
+    live = [g["growth"] for g in groups if g["stage"] in ("Emerging", "Growing", "Early")]
+    return bool(live and speed[1] is not None and speed[0] >= L["player_growth_good"] and speed[0] - speed[1] >= L["group_speed_up"] and round(speed[0], 1) > min(live))
 
 
 def judge(symbol, f, L, today=None):

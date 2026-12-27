@@ -1,10 +1,10 @@
-"""python run.py probe RELIANCE | check TCS INFY | check --file picks.txt | find [--limit 50]"""
+"""python run.py probe RELIANCE | check TCS INFY | check --file picks.txt | find [--limit 50] | emerging [--limit 50]"""
 import argparse, json, sys
 from collections import Counter
 from datetime import datetime
 
 import source
-from agents import judge, low_returns, stock_finder
+from agents import emerging_player_finder, judge, low_returns, sales_speed, sector_demand_analyst, stock_finder, theme_scout
 from source import ROOT, Stop
 
 ORDER = ["Strong", "Okay", "Weak", "No data"]
@@ -41,11 +41,41 @@ def find(api, uni, L, pledge):
     return check(api, uni, short, L, pledge), dict(left)
 
 
-def save(rows, mode, funnel=None):
+def emerging(api, uni, L, pledge, themes):
+    """Themes and sectors whose sales are speeding up, and the smaller fast companies inside them."""
+    groups, seen = {}, {}
+    for i, (s, (isin, _)) in enumerate(sorted(uni.items()), 1):
+        p = api.fetch(isin, "profile") or {}
+        tags = theme_scout(p.get("company_profile"), themes)
+        speed = sales_speed(source.income(api, isin), L)
+        if i == 25 and not seen and not groups:
+            raise Stop("The first 25 stocks gave no usable data. Run: python run.py probe RELIANCE")
+        for kind, name in [("theme", t) for t in tags] + ([("sector", p["sector"])] if p.get("sector") else []):
+            groups.setdefault((kind, name), {})[s] = speed
+        if speed:
+            seen[s] = (speed, tags, p.get("sector"))
+        if i % 50 == 0:
+            print(f"{i} of {len(uni)} read", flush=True)
+    heat = {k: sector_demand_analyst([v for v in m.values() if v], L) for k, m in groups.items()}
+    picked = {}
+    for s, (speed, tags, sector) in seen.items():
+        mine = [("theme", t) for t in tags] + ([("sector", sector)] if sector else [])
+        if emerging_player_finder(speed, [heat[k] for k in mine], L):
+            picked[s] = dict(groups=[k[1] for k in mine], growth=round(speed[0], 1), before=round(speed[1], 1), found=tags)
+    rows = [dict(r, emerging=picked[r["symbol"]]) for r in check(api, uni, list(picked), L, pledge)
+            if L["min_market_cap_cr"] <= (r["market_cap_cr"] or 0) <= L["player_max_market_cap_cr"]]
+    order = ["Emerging", "Growing", "Early", "Slow", "Too few"]
+    out = [dict(kind=k, name=n, companies=len(groups[k, n]), **h) for (k, n), h in heat.items() if k == "theme" or h["stage"] in order[:3]]
+    out += [dict(kind="theme", name=t, companies=0, stage="Too few", measured=0) for t in themes if ("theme", t) not in heat]
+    out.sort(key=lambda g: (g["kind"] != "theme", order.index(g["stage"]), -g.get("growth", 0)))
+    return rows, out
+
+
+def save(rows, mode, funnel=None, groups=None):
     rows.sort(key=lambda r: (ORDER.index(r["verdict"]), -sum(v["verdict"] == "good" for v in r["votes"].values()), r["symbol"]))
     now = datetime.now().astimezone().isoformat(timespec="minutes")
     (ROOT / "out").mkdir(exist_ok=True)
-    data = dict(made_at=now, mode=mode, source="Upstox Fundamentals API", funnel=funnel, stocks=rows)
+    data = dict(made_at=now, mode=mode, source="Upstox Fundamentals API", funnel=funnel, groups=groups, stocks=rows)
     target, tmp = ROOT / "out" / f"{mode}.json", ROOT / "out" / f"{mode}.tmp"
     tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
     tmp.replace(target)  # another program reading it never sees a half-written file
@@ -65,6 +95,7 @@ def main(argv=None):
     sub.add_parser("probe").add_argument("symbol")
     c = sub.add_parser("check"); c.add_argument("symbols", nargs="*"); c.add_argument("--file")
     sub.add_parser("find").add_argument("--limit", type=int, help="scan only this many stocks, for a trial")
+    sub.add_parser("emerging").add_argument("--limit", type=int, help="read only this many stocks, for a trial")
     o = a.parse_args(argv)
     try:
         L = json.loads((ROOT / "limits.json").read_text(encoding="utf-8"))
@@ -82,6 +113,10 @@ def main(argv=None):
             if not syms:
                 raise Stop("Give stock symbols or --file")
             save(check(api, uni, syms, L, pledge), "check")
+        elif o.cmd == "emerging":
+            themes = json.loads((ROOT / "themes.json").read_text(encoding="utf-8"))
+            rows, groups = emerging(api, dict(sorted(uni.items())[:o.limit]), L, pledge, themes)
+            save(rows, "emerging", groups=groups)
         else:
             rows, funnel = find(api, dict(sorted(uni.items())[:o.limit]), L, pledge)
             save(rows, "find", funnel)
