@@ -15,12 +15,15 @@
   "bank_roe_weak": 8,
   "bank_roa_good": 1.0,
   "bank_roa_weak": 0.5,
+  "bank_npa_good": 1.0,
+  "bank_npa_weak": 3.0,
   "promoter_fall_weak": 3,
   "institution_rise_good": 1,
   "pledge_block": 20,
   "peg_good": 1.0,
   "peg_weak": 2.0,
   "peg_growth_doubt": 40,
+  "peg_new_equity_max": 25,
   "valuation_years": 3,
   "valuation_growth_cap": 25,
   "valuation_required_return": 12,
@@ -34,5 +37,5 @@
   "player_min_sales_cr": 100,
   "cache_days": 7,
   "profile_cache_days": 90,
-  "seconds_between_calls": 1.0
+  "seconds_between_calls": 1.5
 }

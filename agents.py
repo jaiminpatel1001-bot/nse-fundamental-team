@@ -41,10 +41,10 @@ def results_analyst(f, L):
     op = versus_last_year(f["q_op"], f["y_op"])
     if not f["financial"] and op and sales[0] > 0:
         m = 100 * (op[0] / sales[0] - op[1] / sales[1])
-        why.append(f"Operating margin (Upstox figure) {m:+.1f} points in a year")
+        why.append(f"Pre-tax profit margin {m:+.1f} points in a year")
         checks.append(0 if m < -L["margin_fall_max"] else 1)
         if op[0] < op[1] and profit[0] > profit[1]:
-            why.append("Net profit rose but operating profit fell, so the rise may be one-time income")
+            why.append("Net profit rose but profit before tax fell, so the rise came from tax or one-time items")
             checks.append(0)
     if (g := growth(f["y_sales"], 36)) is not None:
         why.append(f"3-year sales growth {100 * ((1 + g / 100) ** (1 / 3) - 1):+.1f}% a year")
@@ -56,7 +56,9 @@ def balance_sheet_analyst(f, L):
         return "no data", ["Sector not available, so the right rules (company or bank) cannot be chosen"]
     if f["financial"]:
         got = [band(f["roe"], L["bank_roe_good"], L["bank_roe_weak"], "ROE {}"), band(f["roa"], L["bank_roa_good"], L["bank_roa_weak"], "ROA {}")]
-        return grade([g[0] for g in got]), ["Bank/finance rules used (liabilities and ROCE not judged). Bad loans are not checked"] + [g[1] for g in got]
+        if f["npa"] is not None:
+            got.append(band(f["npa"], L["bank_npa_good"], L["bank_npa_weak"], "Bad loans (net NPA) {}%", False))
+        return grade([g[0] for g in got]), ["Bank/finance rules used (liabilities and ROCE not judged)" + (". Bad loans not available" if f["npa"] is None else "")] + [g[1] for g in got]
     years = sorted(set(f["y_cash"]) & set(f["y_profit"]))[-3:]
     profit = sum(f["y_profit"][y] for y in years)
     conv = sum(f["y_cash"][y] for y in years) / profit if len(years) == 3 and profit > 0 else None
@@ -101,6 +103,13 @@ def peg_ratio(pe, y_profit):
     return (pe / g if pe and pe > 0 and g and g > 0 else None), g
 
 
+def new_equity(f):
+    """Biggest yearly rise in equity that profit does not explain, in % of the equity before: new shares or a merger."""
+    eq = {y: f["assets"][y] - f["liabilities"][y] for y in f["assets"].keys() & f["liabilities"].keys()}
+    got = [100 * (eq[y] - eq[p] - f["y_profit"][y]) / eq[p] for y in eq if (p := back(y, 12)) in eq and eq[p] > 0 and y in f["y_profit"]]
+    return max(got, default=0)
+
+
 def valuation_analyst(f, L):
     """PEG leads. The low/base/high range versus today's price can only hold a good PEG back. Not a price target."""
     pe, spe = f["pe"], f["sector_pe"]
@@ -114,13 +123,15 @@ def valuation_analyst(f, L):
         text = f"PEG {peg:.2f} = PE {pe:.1f} / profit growth {g3:.1f}% a year over 3 years"
         if g3 > L["peg_growth_doubt"]:
             check, text = min(check, 0), text + ". Growth this high rarely lasts, so PEG looks cheaper than it is"
+        if (n := new_equity(f)) > L["peg_new_equity_max"]:
+            check, text = min(check, 0), text + f". Equity rose {n:.0f}% in a year beyond profit (new shares or a merger), so part of this growth was bought and PEG looks cheaper than it is"
     if not spe or spe <= 0:
-        return grade([check, None]), [text, "Sector PE not available, so no range"], None
+        return grade([check]), [text, f"PE {pe:.1f}. No low/base/high range: it needs the sector's PE from a full run of: python run.py emerging"], None
     n, need = L["valuation_years"], 1 + L["valuation_required_return"] / 100
     g = min(g3, L["valuation_growth_cap"])
     cases = {"low": (g - abs(g) / 2, 0.8 * min(pe, spe)), "base": (g, min(pe, spe)), "high": (g, max(pe, spe))}
     out = {k: round(100 * ((1 + a / 100) ** n * b / pe / need ** n - 1)) for k, (a, b) in cases.items()}
-    why = [text, f"PE {pe:.1f}, sector {spe:.1f}"] + [f"{k}: {out[k]:+d}% vs today, if profit grows {a:.0f}% a year for {n} years and PE ends at {b:.0f}" for k, (a, b) in cases.items()]
+    why = [text, f"PE {pe:.1f}, middle company of the sector {spe:.1f}"] + [f"{k}: {out[k]:+d}% vs today, if profit grows {a:.0f}% a year for {n} years and PE ends at {b:.0f}" for k, (a, b) in cases.items()]
     return grade([check, 0 if out["high"] < 0 else 1]), why, out
 
 

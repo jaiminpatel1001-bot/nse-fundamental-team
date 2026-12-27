@@ -39,7 +39,7 @@ class Fake:
 def verdict(change=None, pledge=None, today=TODAY):
     d = copy.deepcopy(GOOD)
     if change: change(d)
-    return judge("DEMO", S.full_facts(Fake(d), "INE0", pledge), L, today)
+    return judge("DEMO", S.full_facts(Fake(d), "INE0", pledge, {"Capital Goods": 32}), L, today)
 
 
 def ratio(name, v):
@@ -89,7 +89,7 @@ class Team(unittest.TestCase):
         self.assertEqual(got, "mixed"); self.assertIn("A loss in one", why)
         def one_time(d): quarter(1, 0, 130)(d); quarter(1, 1, 130)(d)  # operating profit 260 against 360 last year
         got, why = vote(one_time, "results")
-        self.assertEqual(got, "mixed"); self.assertIn("one-time income", why)
+        self.assertEqual(got, "mixed"); self.assertIn("one-time items", why)
         def borrowed(d):
             h = d["balance-sheet?type=consolidated"]["history"]; h[0]["total_liability"] = 790; h[1]["total_liability"] = 300
         got, why = vote(borrowed, "balance")  # 0.98 is within the limit, but it was 0.27
@@ -101,6 +101,8 @@ class Team(unittest.TestCase):
             liabilities(1500)(d)
             d["key-ratios"].append(dict(name="ROA", company_value=1.4, sector_value=1))
         self.assertEqual(verdict(bank)["votes"]["balance"]["verdict"], "good")
+        def bad_loans(d): bank(d); d["key-ratios"].append(dict(name="Net NPA", company_value="4.1%", sector_value="1%"))
+        self.assertEqual(verdict(bad_loans)["votes"]["balance"]["verdict"], "weak")
 
     def test_valuation_math(self):
         s = verdict()["scenario"]
@@ -118,6 +120,11 @@ class Team(unittest.TestCase):
             def f(d): d["income-statement?type=consolidated&time_period=yearly"]["income_statement"][2]["history"][3]["value"] = first
             return f
         self.assertEqual(verdict(profit(100))["votes"]["valuation"]["verdict"], "mixed")  # PEG 0.5, but 61% a year is doubted
+        def merger(d): ratio("P/E", 18)(d); d["balance-sheet?type=consolidated"]["history"][1].update(total_asset=700, total_liability=300)
+        v = verdict(merger)["votes"]["valuation"]  # equity 400 to 1000 with a profit of 420
+        self.assertEqual(v["verdict"], "mixed"); self.assertIn("45%", v["why"][0])
+        alone = judge("DEMO", S.full_facts(Fake(GOOD), "INE0"), L, TODAY)  # Upstox's own sector PE must not be used
+        self.assertEqual((alone["sector_pe"], alone["scenario"]), (None, None))
         shrunk = verdict(profit(500))
         self.assertEqual((shrunk["peg"], shrunk["votes"]["valuation"]["verdict"]), (None, "weak"))
         self.assertEqual(verdict(profit(-5))["votes"]["valuation"]["verdict"], "no data")
@@ -185,6 +192,7 @@ class Team(unittest.TestCase):
         self.assertEqual([r["symbol"] for r in rows], ["A"])  # B and D only equal the middle company or are too big
         self.assertEqual(rows[0]["emerging"]["groups"], ["Nuclear", "Industrial Products"])
         self.assertEqual([(g["name"], g["stage"]) for g in groups], [("Nuclear", "Emerging"), ("Semiconductor", "Too few"), ("Industrial Products", "Emerging")])
+        self.assertEqual(rows[0]["sector_pe"], 30)
         self.assertEqual((groups[0]["pe"], groups[0]["peg"], groups[0]["peg_from"]), (30, 1.46, 4))
         self.assertIn("Emerging", run.page(dict(made_at="x", mode="emerging", source="y", funnel=None, groups=groups, stocks=rows)))
 

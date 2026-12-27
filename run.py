@@ -10,19 +10,30 @@ from source import ROOT, Stop
 ORDER = ["Strong", "Okay", "Weak", "No data"]
 
 
-def check(api, uni, symbols, L, pledge):
+def saved_sector_pe(max_age_days=30):
+    """{sector: PE of its middle company} from the last full emerging run; empty when there is none or it is old."""
+    try:
+        d = json.loads((ROOT / "out" / "emerging.json").read_text(encoding="utf-8"))
+        if d["trial"] or (datetime.now().astimezone() - datetime.fromisoformat(d["made_at"])).days > max_age_days:
+            return {}
+        return {g["name"]: g["pe"] for g in d["groups"] if g["kind"] == "sector"}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def check(api, uni, symbols, L, pledge, sector_pe=None):
     out = []
     for s in symbols:
         if s not in uni:
             out.append(dict(symbol=s, name="", verdict="No data", why=["Not found in the NSE stock list"], votes={}, scenario=None))
             continue
         isin, name = uni[s]
-        out.append(dict(judge(s, source.full_facts(api, isin, pledge.get(s)), L), isin=isin, name=name))
+        out.append(dict(judge(s, source.full_facts(api, isin, pledge.get(s), sector_pe), L), isin=isin, name=name))
         print(f"{s}: {out[-1]['verdict']}", flush=True)
     return out
 
 
-def find(api, uni, L, pledge):
+def find(api, uni, L, pledge, sector_pe=None):
     left, short = Counter(), []
     for i, (s, (isin, _)) in enumerate(sorted(uni.items()), 1):
         f = source.ratios(api, isin)
@@ -38,7 +49,7 @@ def find(api, uni, L, pledge):
             raise Stop("The first 25 stocks gave no usable data. Run: python run.py probe RELIANCE")
         if i % 50 == 0:
             print(f"{i} of {len(uni)} scanned, {len(short)} shortlisted", flush=True)
-    return check(api, uni, short, L, pledge), dict(left)
+    return check(api, uni, short, L, pledge, sector_pe), dict(left)
 
 
 def emerging(api, uni, L, pledge, themes):
@@ -65,20 +76,21 @@ def emerging(api, uni, L, pledge, themes):
         mine = [("theme", t) for t in tags] + ([("sector", sector)] if sector else [])
         if emerging_player_finder(speed, [heat[k] for k in mine], L):
             picked[s] = dict(groups=[k[1] for k in mine], growth=round(speed[0], 1), before=round(speed[1], 1), found=tags)
-    rows = [dict(r, emerging=picked[r["symbol"]]) for r in check(api, uni, list(picked), L, pledge)
-            if L["min_market_cap_cr"] <= (r["market_cap_cr"] or 0) <= L["player_max_market_cap_cr"]]
     order = ["Emerging", "Growing", "Early", "Slow", "Too few"]
     out = [dict(kind=k, name=n, companies=len(groups[k, n]), **h, **group_value([value[s] for s in groups[k, n] if s in value], L)) for (k, n), h in heat.items()]
     out += [dict(kind="theme", name=t, companies=0, stage="Too few", measured=0) for t in themes if ("theme", t) not in heat]
     out.sort(key=lambda g: (g["kind"] != "theme", order.index(g["stage"]), -g.get("growth", 0)))
+    sector_pe = {g["name"]: g["pe"] for g in out if g["kind"] == "sector"}
+    rows = [dict(r, emerging=picked[r["symbol"]]) for r in check(api, uni, list(picked), L, pledge, sector_pe)
+            if L["min_market_cap_cr"] <= (r["market_cap_cr"] or 0) <= L["player_max_market_cap_cr"]]
     return rows, out
 
 
-def save(rows, mode, L, funnel=None, groups=None):
+def save(rows, mode, L, funnel=None, groups=None, trial=False):
     rows.sort(key=lambda r: (ORDER.index(r["verdict"]), -sum(v["verdict"] == "good" for v in r["votes"].values()), r["symbol"]))
     now = datetime.now().astimezone().isoformat(timespec="minutes")
     (ROOT / "out").mkdir(exist_ok=True)
-    data = dict(made_at=now, mode=mode, source="Upstox Fundamentals API", peg_limits=[L["peg_good"], L["peg_weak"]], funnel=funnel, groups=groups, stocks=rows)
+    data = dict(made_at=now, mode=mode, trial=trial, source="Upstox Fundamentals API", peg_limits=[L["peg_good"], L["peg_weak"]], funnel=funnel, groups=groups, stocks=rows)
     target, tmp = ROOT / "out" / f"{mode}.json", ROOT / "out" / f"{mode}.tmp"
     tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
     tmp.replace(target)  # another program reading it never sees a half-written file
@@ -115,14 +127,14 @@ def main(argv=None):
             syms = list(dict.fromkeys(x.upper().removeprefix("NSE:") for x in o.symbols + text))
             if not syms:
                 raise Stop("Give stock symbols or --file")
-            save(check(api, uni, syms, L, pledge), "check", L)
+            save(check(api, uni, syms, L, pledge, saved_sector_pe()), "check", L)
         elif o.cmd == "emerging":
             themes = json.loads((ROOT / "themes.json").read_text(encoding="utf-8"))
             rows, groups = emerging(api, dict(sorted(uni.items())[:o.limit]), L, pledge, themes)
-            save(rows, "emerging", L, groups=groups)
+            save(rows, "emerging", L, groups=groups, trial=bool(o.limit))
         else:
-            rows, funnel = find(api, dict(sorted(uni.items())[:o.limit]), L, pledge)
-            save(rows, "find", L, funnel)
+            rows, funnel = find(api, dict(sorted(uni.items())[:o.limit]), L, pledge, saved_sector_pe())
+            save(rows, "find", L, funnel, trial=bool(o.limit))
     except (Stop, OSError) as e:
         sys.exit(f"STOPPED: {e}")
 

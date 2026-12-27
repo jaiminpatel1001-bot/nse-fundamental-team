@@ -9,8 +9,8 @@ Nine agents that read company accounts for NSE stocks. Fixed rules, no AI cost, 
 | Agent | Job |
 |---|---|
 | Stock Finder | Scans every NSE company by itself: size, sales growth, profit growth, ROCE/ROE |
-| Results Analyst | Sales, profit and margin against the same time last year; 3-year growth. Not good if a recent quarter was a loss, or if net profit rose while operating profit fell |
-| Balance Sheet Analyst | ROCE, liabilities against equity, profit turning into cash. Not good if liabilities to equity rose by more than 0.5 in a year. Banks and finance companies get ROE and ROA instead |
+| Results Analyst | Sales, profit and margin against the same time last year; 3-year growth. Not good if a recent quarter was a loss, or if net profit rose while profit before tax fell |
+| Balance Sheet Analyst | ROCE, liabilities against equity, profit turning into cash. Not good if liabilities to equity rose by more than 0.5 in a year. Banks and finance companies get ROE, ROA and net NPA instead |
 | Ownership Analyst | Promoter, FII and DII change in a year; pledge |
 | Valuation Analyst | PEG first (PE divided by 3-year profit growth: 1 or less is good, above 2 is weak), then low / base / high against today's price, every assumption shown |
 | Fundamental Head | Strong / Okay / Weak / No data |
@@ -71,13 +71,16 @@ To add a theme, add a line to `themes.json` with the words to look for. Avoid si
 - Emerging stages measure sales already reported. They do not predict demand, and order books, government policy and news are not read.
 - PEG uses past profit growth, not a forecast. Losses and shrinking profit have no PEG, and growth above 40% a year is never graded good, because a low starting year makes PEG look too cheap. PE can be up to 7 days old (`cache_days`).
 - A group's PE and PEG leave out companies without one, companies with sales under ₹100 crore, and groups with fewer than 3 usable companies.
+- A sector's PE is that of its middle company in our own full `emerging` run (kept 30 days), because Upstox's sector PE is not usable (it gave 1.4 for IT). Until that run there is no low/base/high range, and PEG alone decides.
+- PEG is not graded good when equity jumped over 25% in a year beyond profit: new shares or a merger bought part of the growth. EPS is not used because Upstox does not adjust old years for bonus shares.
+- Upstox's revenue includes other income, its "operating profit" is profit before tax, and net profit is before the minority share.
 - A theme word in the description does not say how much of the company's sales comes from it. The page shows the matching words so you can judge.
-- `emerging` reads every company, so the first run can take 3 to 5 hours. Run it on a weekend; it can be stopped and continued.
+- `emerging` reads every company, so the first run can take 5 to 6 hours. Run it on a weekend; it can be stopped and continued.
 - Upstox gives no separate debt figure, so all liabilities (suppliers included) are compared with equity.
 - Upstox gives no pledge. Put `symbol,pledge_pct` rows in `pledge.csv`; without it every stock says "Pledge not checked".
 - Market cap is PE x last four quarters' profit, so loss-making companies are skipped by the finder.
-- ASM/GSM, auditor remarks, related-party deals and bank bad loans are not checked.
-- Upstox's standard limit is 2,000 calls in 30 minutes, so the program makes one a second. A first full scan can take 1 to 2 hours.
+- ASM/GSM, auditor remarks, and related-party deals are not checked.
+- Upstox's standard limit is 2,000 calls in 30 minutes, shared by every program on the account, so this one makes a call every 1.5 seconds (1,200 in 30 minutes) and leaves the rest. A first full `find` can take 2 to 3 hours.
 
 ## Design choices
 

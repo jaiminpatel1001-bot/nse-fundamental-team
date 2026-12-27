@@ -160,8 +160,7 @@ def ratio(rows, *words):
 def ratios(api, isin):
     """One call: enough for the Stock Finder's first cut."""
     k = api.fetch(isin, "key-ratios")
-    pe, sector_pe = ratio(k, "pe")
-    return dict(pe=pe, sector_pe=sector_pe, pb=ratio(k, "pb")[0], roe=ratio(k, "roe")[0], roce=ratio(k, "roce")[0], roa=ratio(k, "roa")[0])
+    return dict(pe=ratio(k, "pe")[0], pb=ratio(k, "pb")[0], roe=ratio(k, "roe")[0], roce=ratio(k, "roce")[0], roa=ratio(k, "roa")[0], npa=ratio(k, "netnpa")[0])
 
 
 def income(api, isin):
@@ -179,7 +178,8 @@ def market_cap(f):
     return f["pe"] * t if f["pe"] and f["pe"] > 0 and t and t > 0 else None
 
 
-def full_facts(api, isin, pledge=None):
+def full_facts(api, isin, pledge=None, sector_pe=None):
+    """sector_pe: {sector: PE of its middle company}, our own. Upstox's sector PE is not used: it gave 1.4 for IT."""
     f = {**ratios(api, isin), **income(api, isin)}
     cash = (api.fetch(isin, "cash-flow", type=f["kind"]) or {}).get("cash_flow")
     sheet = (api.fetch(isin, "balance-sheet", type=f["kind"]) or {}).get("history") or []
@@ -190,6 +190,7 @@ def full_facts(api, isin, pledge=None):
              liabilities={p: v for r in sheet if (p := period(r.get("period"))) and (v := num(r.get("total_liability"))) is not None},
              promoter=series(hold, "promoters"), fii=series(hold, "fii"), dii={p: mf[p] + other[p] for p in mf.keys() & other.keys()},
              sector=(api.fetch(isin, "profile") or {}).get("sector"), pledge=pledge)
+    f["sector_pe"] = (sector_pe or {}).get(f["sector"])
     both = f["assets"].keys() & f["liabilities"].keys()
     if f["market_cap_cr"] is None and f["pb"] and both:  # loss-making companies have no PE, so use price to book
         equity = f["assets"][max(both)] - f["liabilities"][max(both)]
