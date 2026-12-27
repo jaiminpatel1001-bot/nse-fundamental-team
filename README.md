@@ -1,6 +1,8 @@
 # NSE Fundamental Team
 
-Six agents that read company accounts for NSE stocks. Fixed rules, no AI cost, no orders. Research only, not a buy or sell call.
+Six agents that read company accounts for NSE stocks. Fixed rules, no AI cost, no orders.
+
+> **Personal use only.** This is the owner's private study tool. It is not investment advice or a recommendation to anyone, and its results are not published here. The verdicts are labels from fixed rules, not buy, sell or hold calls.
 
 | Agent | Job |
 |---|---|
@@ -33,6 +35,21 @@ Answers are kept 7 days, so a stopped scan continues where it left off.
 Run by itself on weekdays at 7:10 pm:
 
     schtasks /Create /TN "NSE Fundamental Team" /SC WEEKLY /D MON,TUE,WED,THU,FRI /ST 19:10 /TR "python \"C:\path\to\run.py\" find"
+
+## Connect another engine (gateway)
+
+`gateway.py` lets another program on the same PC read the saved verdicts. It never uses the internet or the token, never changes anything, and gives "No data" instead of an error when a stock is not judged, a file is broken or the result is over 7 days old.
+
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("nse_fund_gateway", r"C:\path\to\nse-fundamental-team\gateway.py")
+    gateway = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gateway)
+
+    gateway.fund_vote("NSE_EQ|INE467B01029")   # or "TCS"
+    # {"verdict": "Strong", "why": [...], "made_at": "...", "votes": {...}}
+
+Load it by path as shown, because plain names such as `agents` can clash with the other engine's own files.
+To judge the other engine's stocks, let it write them to a text file and run `python run.py check --file picks.txt` before it reads the votes.
 
 ## Limits you must know
 

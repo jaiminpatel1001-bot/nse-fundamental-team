@@ -1,11 +1,11 @@
 """Made-up companies only. Run: python -m unittest discover -s tests"""
-import copy, io, json, os, sys, unittest, urllib.error
-from datetime import date
+import copy, io, json, os, sys, tempfile, unittest, urllib.error
+from datetime import date, datetime
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import run, source as S
+import gateway, run, source as S
 from agents import judge, low_returns, stock_finder
 
 L = json.loads((S.ROOT / "limits.json").read_text())
@@ -123,6 +123,24 @@ class Team(unittest.TestCase):
         base = dict(segment="NSE_EQ", instrument_type="EQ", name="n")
         rows = [dict(base, trading_symbol="A", isin="INE1"), dict(base, trading_symbol="ETF", isin="INF1"), dict(base, trading_symbol="F", isin="INE2", segment="NSE_FO")]
         self.assertEqual(list(S.pick_companies(rows)), ["A"])
+
+
+class Gateway(unittest.TestCase):
+    def test_gateway(self):
+        now = datetime.fromisoformat("2026-12-27T20:00+05:30")
+        def stock(v): return dict(symbol="DEMO", isin="INE0", verdict=v, why=["w"], votes={})
+        with tempfile.TemporaryDirectory() as t:
+            def write(name, day, v): (Path(t) / name).write_text(json.dumps(dict(made_at=f"2026-12-{day}T19:00+05:30", stocks=[stock(v)])))
+            def vote(s): return gateway.fund_vote(s, out=t, now=now)["verdict"]
+            self.assertEqual(vote("DEMO"), "No data")  # nothing judged yet
+            write("find.json", 26, "Strong"); write("check.json", 27, "Weak")
+            for key in ("DEMO", "nse:demo", "INE0", "NSE_EQ|INE0"):
+                self.assertEqual(vote(key), "Weak")  # the newer file wins
+            self.assertEqual(vote("OTHER"), "No data")
+            (Path(t) / "check.json").write_text("{broken")
+            self.assertEqual(vote("DEMO"), "Strong")
+            write("find.json", 10, "Strong")
+            self.assertEqual(vote("DEMO"), "No data")  # too old
 
 
 class Client(unittest.TestCase):

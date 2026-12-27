@@ -64,7 +64,7 @@ def page(d):
     return f"""<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>NSE Fundamental Team</title>
 <style>body{{font:16px/1.5 system-ui;background:#0b0d10;color:#e6e6e6;max-width:900px;margin:auto;padding:16px}}details{{background:#161a20;border-left:5px solid #888;margin:8px 0;padding:10px 14px}}
 summary{{cursor:pointer}}small{{color:#a9b0ba}}h3{{font-size:1em;margin:10px 0 0}}ul{{margin:4px 0}}.Strong{{border-color:#2ebd85}}.Okay{{border-color:#e0b341}}.Weak{{border-color:#f6465d}}</style>
-<h1>NSE Fundamental Team: {e(d['mode'])}</h1><p>{e(d['made_at'])}. Source: {e(d['source'])}. Research only, not a buy or sell call.</p>{funnel}{cards or '<p>No stocks.</p>'}</html>"""
+<h1>NSE Fundamental Team: {e(d['mode'])}</h1><p>{e(d['made_at'])}. Source: {e(d['source'])}. Personal study only, not advice to anyone. Verdicts are rule labels, not buy or sell calls.</p>{funnel}{cards or '<p>No stocks.</p>'}</html>"""
 
 
 def main(argv=None):
