@@ -1,7 +1,8 @@
-"""python run.py probe RELIANCE | check TCS INFY | check --file picks.txt | find [--limit 50] | emerging [--limit 50]"""
+"""python run.py probe RELIANCE | check TCS INFY | check --file picks.txt | find | emerging  (both take --file nifty500.txt or --limit 50)"""
 import argparse, json, sys
 from collections import Counter
 from datetime import datetime
+from pathlib import Path
 
 import source
 from agents import emerging_player_finder, group_value, judge, low_returns, peg_ratio, sales_speed, sector_demand_analyst, stock_finder, theme_scout
@@ -86,11 +87,11 @@ def emerging(api, uni, L, pledge, themes):
     return rows, out
 
 
-def save(rows, mode, L, funnel=None, groups=None, trial=False):
+def save(rows, mode, L, funnel=None, groups=None, trial=False, label=None):
     rows.sort(key=lambda r: (ORDER.index(r["verdict"]), -sum(v["verdict"] == "good" for v in r["votes"].values()), r["symbol"]))
     now = datetime.now().astimezone().isoformat(timespec="minutes")
     (ROOT / "out").mkdir(exist_ok=True)
-    data = dict(made_at=now, mode=mode, trial=trial, source="Upstox Fundamentals API", peg_limits=[L["peg_good"], L["peg_weak"]], funnel=funnel, groups=groups, stocks=rows)
+    data = dict(made_at=now, mode=mode, trial=trial, scope=label, source="Upstox Fundamentals API", peg_limits=[L["peg_good"], L["peg_weak"]], funnel=funnel, groups=groups, stocks=rows)
     target, tmp = ROOT / "out" / f"{mode}.json", ROOT / "out" / f"{mode}.tmp"
     tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
     tmp.replace(target)  # another program reading it never sees a half-written file
@@ -104,13 +105,31 @@ def page(d):
     return (ROOT / "page.html").read_text(encoding="utf-8").replace("/*DATA*/null", data)
 
 
+def read_symbols(file):
+    text = Path(file).read_text(encoding="utf-8-sig").replace(",", " ").split()
+    return list(dict.fromkeys(x.upper().removeprefix("NSE:") for x in text))
+
+
+def scope(uni, o):
+    """(the stocks to scan, a line for the page)"""
+    want = read_symbols(o.file) if o.file else list(uni)
+    if missing := [s for s in want if s not in uni]:
+        print(f"Not in the NSE stock list, left out: {' '.join(missing)}")
+    pick = sorted(s for s in want if s in uni)[:o.limit]
+    if not pick:
+        raise Stop("No stock to scan")
+    return {s: uni[s] for s in pick}, f"{Path(o.file).stem if o.file else 'NSE'}, {len(pick)} stocks"
+
+
 def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__)
     sub = a.add_subparsers(dest="cmd", required=True)
     sub.add_parser("probe").add_argument("symbol")
     c = sub.add_parser("check"); c.add_argument("symbols", nargs="*"); c.add_argument("--file")
-    sub.add_parser("find").add_argument("--limit", type=int, help="scan only this many stocks, for a trial")
-    sub.add_parser("emerging").add_argument("--limit", type=int, help="read only this many stocks, for a trial")
+    for name in ("find", "emerging"):
+        p = sub.add_parser(name)
+        p.add_argument("--file", help="scan only the symbols in this text file, such as Nifty 500")
+        p.add_argument("--limit", type=int, help="scan only this many stocks, for a trial")
     o = a.parse_args(argv)
     try:
         L = json.loads((ROOT / "limits.json").read_text(encoding="utf-8"))
@@ -123,18 +142,19 @@ def main(argv=None):
             for k, v in source.full_facts(api, uni[s][0], pledge.get(s)).items():
                 print(f"{'MISSING' if v in (None, {}) else 'ok':8}{k}: {v}")
         elif o.cmd == "check":
-            text = open(o.file, encoding="utf-8-sig").read().replace(",", " ").split() if o.file else []
-            syms = list(dict.fromkeys(x.upper().removeprefix("NSE:") for x in o.symbols + text))
+            syms = list(dict.fromkeys([x.upper().removeprefix("NSE:") for x in o.symbols] + (read_symbols(o.file) if o.file else [])))
             if not syms:
                 raise Stop("Give stock symbols or --file")
             save(check(api, uni, syms, L, pledge, saved_sector_pe()), "check", L)
         elif o.cmd == "emerging":
+            part, label = scope(uni, o)
             themes = json.loads((ROOT / "themes.json").read_text(encoding="utf-8"))
-            rows, groups = emerging(api, dict(sorted(uni.items())[:o.limit]), L, pledge, themes)
-            save(rows, "emerging", L, groups=groups, trial=bool(o.limit))
+            rows, groups = emerging(api, part, L, pledge, themes)
+            save(rows, "emerging", L, groups=groups, trial=bool(o.limit), label=label)
         else:
-            rows, funnel = find(api, dict(sorted(uni.items())[:o.limit]), L, pledge, saved_sector_pe())
-            save(rows, "find", L, funnel, trial=bool(o.limit))
+            part, label = scope(uni, o)
+            rows, funnel = find(api, part, L, pledge, saved_sector_pe())
+            save(rows, "find", L, funnel, trial=bool(o.limit), label=label)
     except (Stop, OSError) as e:
         sys.exit(f"STOPPED: {e}")
 

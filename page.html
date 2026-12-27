@@ -63,7 +63,7 @@ const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>`&#
 const K={Strong:'good',Okay:'mixed',Weak:'weak','No data':'none',Emerging:'good',Growing:'good',Early:'mixed',Slow:'none','Too few':'none',good:'good',mixed:'mixed',weak:'weak','no data':'none'},I={good:'✓',mixed:'–',weak:'!',none:'?'},W={good:'Good',mixed:'Mixed',weak:'Weak',none:'No data'};
 const v=(x,t)=>`<span class="v ${K[x]}" data-i="${I[K[x]]}">${esc(t||x)}</span>`;
 const A={results:'Results Analyst',balance:'Balance Sheet Analyst',ownership:'Ownership Analyst',valuation:'Valuation Analyst'};
-$('made').textContent=`${R.trial?'TRIAL: poora NSE nahi. ':''}${new Date(R.made_at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})}, source: ${R.source}`;
+$('made').textContent=`${R.trial?'TRIAL. ':''}${R.scope?`Scan: ${R.scope}. `:''}${new Date(R.made_at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})}, source: ${R.source}`;
 if(R.funnel){const n=R.funnel,all=Object.values(n).reduce((a,b)=>a+b,0);$('finder').hidden=false;
   $('funnel').innerHTML=[['Companies dekhi',all],['ROCE / ROE theek',all-(n['no data']||0)-(n['returns too low']||0)],['Growth aur size theek',n['sent to the team']||0]].map(([t,c])=>`<div><span>${t}</span><i style="width:${all?c/all*100:0}%"></i><b>${c.toLocaleString('en-IN')}</b></div>`).join('')}
 const [PG,PW]=R.peg_limits||[1,2];let byPeg=false,groups=()=>{};

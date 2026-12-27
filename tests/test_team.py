@@ -162,6 +162,14 @@ class Team(unittest.TestCase):
         with self.assertRaises(S.Stop):
             run.find(Fake({}), {f"D{i}": ("INE0", "") for i in range(30)}, L, {})
 
+    def test_scan_a_list(self):
+        from types import SimpleNamespace as N
+        uni = {x: (x, x) for x in "ABC"}
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "nifty500.txt"; f.write_text("NSE:C, a\nZZZ A")
+            self.assertEqual(run.scope(uni, N(file=f, limit=None)), ({"A": ("A", "A"), "C": ("C", "C")}, "nifty500, 2 stocks"))
+        self.assertEqual(run.scope(uni, N(file=None, limit=1))[0], {"A": ("A", "A")})
+
     def test_theme_words(self):
         T = json.loads((S.ROOT / "themes.json").read_text())
         for text, want in {"Makes valves for nuclear power plants.": ["Nuclear"], "Precision aerospace and defence parts": ["Aerospace and defence"],

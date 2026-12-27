@@ -126,7 +126,7 @@ def valuation_analyst(f, L):
         if (n := new_equity(f)) > L["peg_new_equity_max"]:
             check, text = min(check, 0), text + f". Equity rose {n:.0f}% in a year beyond profit (new shares or a merger), so part of this growth was bought and PEG looks cheaper than it is"
     if not spe or spe <= 0:
-        return grade([check]), [text, f"PE {pe:.1f}. No low/base/high range: it needs the sector's PE from a full run of: python run.py emerging"], None
+        return grade([check]), [text, f"PE {pe:.1f}. No low/base/high range: it needs the sector's PE from: python run.py emerging"], None
     n, need = L["valuation_years"], 1 + L["valuation_required_return"] / 100
     g = min(g3, L["valuation_growth_cap"])
     cases = {"low": (g - abs(g) / 2, 0.8 * min(pe, spe)), "base": (g, min(pe, spe)), "high": (g, max(pe, spe))}

@@ -31,6 +31,7 @@ The limits in `limits.json` are the builder's starting values and are not backte
 
     python run.py find                      scan all NSE, then judge the shortlist
     python run.py find --limit 100          short trial
+    python run.py find --file nifty500.txt  scan only a list of symbols (also works with emerging)
     python run.py emerging                  themes, hot sectors and emerging players
     python run.py check TCS INFY            judge stocks you choose
     python run.py check --file picks.txt    judge a TradingView-style list (NSE:TCS,NSE:INFY)
@@ -71,7 +72,7 @@ To add a theme, add a line to `themes.json` with the words to look for. Avoid si
 - Emerging stages measure sales already reported. They do not predict demand, and order books, government policy and news are not read.
 - PEG uses past profit growth, not a forecast. Losses and shrinking profit have no PEG, and growth above 40% a year is never graded good, because a low starting year makes PEG look too cheap. PE can be up to 7 days old (`cache_days`).
 - A group's PE and PEG leave out companies without one, companies with sales under ₹100 crore, and groups with fewer than 3 usable companies.
-- A sector's PE is that of its middle company in our own full `emerging` run (kept 30 days), because Upstox's sector PE is not usable (it gave 1.4 for IT). Until that run there is no low/base/high range, and PEG alone decides.
+- A sector's PE is that of its middle company in our own last `emerging` run (whole NSE or a `--file` list, not a `--limit` trial) (kept 30 days), because Upstox's sector PE is not usable (it gave 1.4 for IT). Until that run there is no low/base/high range, and PEG alone decides.
 - PEG is not graded good when equity jumped over 25% in a year beyond profit: new shares or a merger bought part of the growth. EPS is not used because Upstox does not adjust old years for bonus shares.
 - Upstox's revenue includes other income, its "operating profit" is profit before tax, and net profit is before the minority share.
 - A theme word in the description does not say how much of the company's sales comes from it. The page shows the matching words so you can judge.
