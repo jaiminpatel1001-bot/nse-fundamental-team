@@ -2,7 +2,6 @@
 import argparse, json, sys
 from collections import Counter
 from datetime import datetime
-from html import escape
 
 import source
 from agents import judge, low_returns, stock_finder
@@ -55,16 +54,9 @@ def save(rows, mode, funnel=None):
 
 
 def page(d):
-    e = lambda x: escape(str(x))
-    li = lambda xs: "<ul>" + "".join(f"<li>{e(x)}</li>" for x in xs) + "</ul>"
-    cards = "".join(
-        f"<details class='{r['verdict'].split()[0]}'><summary><b>{e(r['symbol'])}</b> <span>{r['verdict']}</span> <small>{e(r.get('name', ''))}, {e(r.get('sector') or 'sector unknown')}, results of {e(r.get('results_of') or 'n/a')}</small></summary>"
-        + li(r["why"]) + "".join(f"<h3>{k.title()}: {v['verdict']}</h3>{li(v['why'])}" for k, v in r["votes"].items()) + "</details>" for r in d["stocks"])
-    funnel = "<p>" + ", ".join(f"{e(k)}: {v}" for k, v in d["funnel"].items()) + "</p>" if d["funnel"] else ""
-    return f"""<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>NSE Fundamental Team</title>
-<style>body{{font:16px/1.5 system-ui;background:#0b0d10;color:#e6e6e6;max-width:900px;margin:auto;padding:16px}}details{{background:#161a20;border-left:5px solid #888;margin:8px 0;padding:10px 14px}}
-summary{{cursor:pointer}}small{{color:#a9b0ba}}h3{{font-size:1em;margin:10px 0 0}}ul{{margin:4px 0}}.Strong{{border-color:#2ebd85}}.Okay{{border-color:#e0b341}}.Weak{{border-color:#f6465d}}</style>
-<h1>NSE Fundamental Team: {e(d['mode'])}</h1><p>{e(d['made_at'])}. Source: {e(d['source'])}. Personal study only, not advice to anyone. Verdicts are rule labels, not buy or sell calls.</p>{funnel}{cards or '<p>No stocks.</p>'}</html>"""
+    """page.html with the data put in; '<' is escaped so no company name can become markup."""
+    data = json.dumps(d, ensure_ascii=False).replace("<", "\\u003c")
+    return (ROOT / "page.html").read_text(encoding="utf-8").replace("/*DATA*/null", data)
 
 
 def main(argv=None):

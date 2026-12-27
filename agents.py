@@ -141,4 +141,5 @@ def judge(symbol, f, L, today=None):
     verdict, why = fundamental_head(f, votes, L, today)
     return dict(symbol=symbol, verdict=verdict, why=why, sector=f["sector"], accounts=f["kind"], market_cap_cr=f["market_cap_cr"] and round(f["market_cap_cr"]),
                 results_of="%d-%02d" % max(f["q_profit"]) if f["q_profit"] else None, scenario=scenario,
+                profit=[[f"FY{y % 100:02d}", round(v)] for (y, _), v in sorted(f["y_profit"].items())],
                 votes={k: dict(verdict=a, why=b) for k, (a, b) in votes.items()})

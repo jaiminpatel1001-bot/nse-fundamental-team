@@ -63,4 +63,6 @@ To judge the other engine's stocks, let it write them to a text file and run `py
 
 Upstox was chosen over NSE's website (no documented download API) and paid data vendors (extra cost). The team idea comes from an "AI Wall Street desk" guide; its US filings, news and paper-trading parts were left out.
 
+The report page uses the [Tabler](https://github.com/tabler/tabler) style sheet (MIT), loaded from jsDelivr; without internet it still works with plainer styling.
+
 Tests, using made-up companies only: `python -m unittest discover -s tests`

@@ -116,6 +116,8 @@ class Team(unittest.TestCase):
         self.assertEqual(funnel, {"sent to the team": 1})
         html = run.page(dict(made_at="x", mode="find", source="y", funnel=funnel, stocks=rows))
         self.assertNotIn("<b>Demo", html)
+        self.assertNotIn("/*DATA*/null", html)
+        self.assertEqual(rows[0]["profit"][-1], ["FY26", 420])
         with self.assertRaises(S.Stop):
             run.find(Fake({}), {f"D{i}": ("INE0", "") for i in range(30)}, L, {})
 
