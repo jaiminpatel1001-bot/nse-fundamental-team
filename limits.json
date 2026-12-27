@@ -8,6 +8,7 @@
   "roce_weak": 8,
   "liabilities_equity_good": 1.0,
   "liabilities_equity_weak": 2.5,
+  "liabilities_equity_rise_max": 0.5,
   "cash_conversion_good": 0.8,
   "cash_conversion_weak": 0.4,
   "bank_roe_good": 14,

@@ -9,8 +9,8 @@ Nine agents that read company accounts for NSE stocks. Fixed rules, no AI cost, 
 | Agent | Job |
 |---|---|
 | Stock Finder | Scans every NSE company by itself: size, sales growth, profit growth, ROCE/ROE |
-| Results Analyst | Sales, profit and margin against the same time last year; 3-year growth |
-| Balance Sheet Analyst | ROCE, liabilities against equity, profit turning into cash. Banks and finance companies get ROE and ROA instead |
+| Results Analyst | Sales, profit and margin against the same time last year; 3-year growth. Not good if a recent quarter was a loss, or if net profit rose while operating profit fell |
+| Balance Sheet Analyst | ROCE, liabilities against equity, profit turning into cash. Not good if liabilities to equity rose by more than 0.5 in a year. Banks and finance companies get ROE and ROA instead |
 | Ownership Analyst | Promoter, FII and DII change in a year; pledge |
 | Valuation Analyst | PEG first (PE divided by 3-year profit growth: 1 or less is good, above 2 is weak), then low / base / high against today's price, every assumption shown |
 | Fundamental Head | Strong / Okay / Weak / No data |

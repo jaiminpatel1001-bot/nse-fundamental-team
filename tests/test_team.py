@@ -78,6 +78,23 @@ class Team(unittest.TestCase):
             ratio("ROCE", 3)(d)
         self.assertEqual(verdict(loss)["verdict"], "Weak")
 
+    def test_traps_are_never_good(self):
+        def quarter(line, i, v):
+            def f(d): d["income-statement?type=consolidated&time_period=quarterly"]["income_statement"][line]["history"][i]["value"] = v
+            return f
+        def vote(change, agent):
+            v = verdict(change)["votes"][agent]
+            return v["verdict"], " ".join(v["why"])
+        got, why = vote(quarter(2, 3, -1), "results")
+        self.assertEqual(got, "mixed"); self.assertIn("A loss in one", why)
+        def one_time(d): quarter(1, 0, 130)(d); quarter(1, 1, 130)(d)  # operating profit 260 against 360 last year
+        got, why = vote(one_time, "results")
+        self.assertEqual(got, "mixed"); self.assertIn("one-time income", why)
+        def borrowed(d):
+            h = d["balance-sheet?type=consolidated"]["history"]; h[0]["total_liability"] = 790; h[1]["total_liability"] = 300
+        got, why = vote(borrowed, "balance")  # 0.98 is within the limit, but it was 0.27
+        self.assertEqual(got, "mixed"); self.assertIn("went up by 0.7", why)
+
     def test_bank_rules_ignore_debt(self):
         def bank(d):
             d["profile"]["sector"] = "Private Banks"

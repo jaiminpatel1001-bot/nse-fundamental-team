@@ -4,7 +4,7 @@ from calendar import monthrange
 from datetime import date
 from statistics import median
 
-from source import growth, pct, ttm, versus_last_year
+from source import back, growth, pct, ttm, versus_last_year
 
 
 def grade(checks):
@@ -35,11 +35,17 @@ def results_analyst(f, L):
     checks = [1 if s >= L["sales_growth_good"] else 0, 1 if p is not None and p >= L["profit_growth_good"] else 0]
     if s < 0 and p is not None and p < 0:
         checks.append(-1)
+    if any(v <= 0 for v in f["q_profit"].values()):
+        why.append("A loss in one of the recent quarters")
+        checks.append(0)
     op = versus_last_year(f["q_op"], f["y_op"])
     if not f["financial"] and op and sales[0] > 0:
         m = 100 * (op[0] / sales[0] - op[1] / sales[1])
         why.append(f"Operating margin (Upstox figure) {m:+.1f} points in a year")
         checks.append(0 if m < -L["margin_fall_max"] else 1)
+        if op[0] < op[1] and profit[0] > profit[1]:
+            why.append("Net profit rose but operating profit fell, so the rise may be one-time income")
+            checks.append(0)
     if (g := growth(f["y_sales"], 36)) is not None:
         why.append(f"3-year sales growth {100 * ((1 + g / 100) ** (1 / 3) - 1):+.1f}% a year")
     return grade(checks), why
@@ -61,6 +67,11 @@ def balance_sheet_analyst(f, L):
     got = [band(f["roce"], L["roce_good"], L["roce_weak"], "ROCE {}"),
            band(f["liabilities"][last] / equity if last else None, L["liabilities_equity_good"], L["liabilities_equity_weak"], "All liabilities to equity {} (Upstox gives no separate debt figure)", False),
            band(conv, L["cash_conversion_good"], L["cash_conversion_weak"], "Cash earned per rupee of profit, 3 years: {}")]
+    before = back(last, 12) if last else None
+    if before in f["assets"] and before in f["liabilities"] and (old := f["assets"][before] - f["liabilities"][before]) > 0:
+        rise = f["liabilities"][last] / equity - f["liabilities"][before] / old
+        if rise > L["liabilities_equity_rise_max"]:
+            got.append((0, f"Liabilities to equity went up by {rise:.1f} in a year"))
     return grade([g[0] for g in got]), [g[1] for g in got]
 
 
