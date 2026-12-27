@@ -1,0 +1,157 @@
+"""Made-up companies only. Run: python -m unittest discover -s tests"""
+import copy, io, json, os, sys, unittest, urllib.error
+from datetime import date
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import run, source as S
+from agents import judge, low_returns, stock_finder
+
+L = json.loads((S.ROOT / "limits.json").read_text())
+TODAY = date(2026, 12, 27)
+Q = ["Sep 2026", "Jun 2026", "Mar 2026", "Dec 2025"]  # Upstox documents four periods
+Y = ["Mar 2026", "Mar 2025", "Mar 2024", "Mar 2023"]
+
+
+def row(name, periods, vals, key="category"):
+    return {key: name, "history": [{"period": p, "value": v} for p, v in zip(periods, vals)]}
+
+
+GOOD = {
+    "income-statement?type=consolidated&time_period=quarterly": {"income_statement": [
+        row("revenue", Q, [1300, 1200, 1150, 1100]), row("operating_profit", Q, [260, 230, 220, 210]), row("net_profit", Q, [130, 120, 110, 105])]},
+    "income-statement?type=consolidated&time_period=yearly": {"income_statement": [row("revenue", Y, [4200, 3600, 3000, 2600]), row("operating_profit", Y, [790, 650, 540, 450]), row("net_profit", Y, [420, 350, 290, 240])]},
+    "cash-flow?type=consolidated": {"cash_flow": [row("operating", Y, [400, 340, 280, 230])]},
+    "key-ratios": [dict(name="P/E", company_value="30", sector_value="32"), dict(name="ROCE", company_value="22%", sector_value=15),
+                   dict(name="ROE", company_value=18, sector_value=12)],
+    "balance-sheet?type=consolidated": {"history": [dict(period="Mar 2026", total_asset=1600, total_liability=600), dict(period="Mar 2025", total_asset=1400, total_liability=900)]},
+    "share-holdings": [row("promoters", Q, [55, 55, 55, 55]), row("fii", Q, [14, 13, 13, 12]), row("other_dii", Q, [6, 6, 5, 5]), row("mutual_funds", Q, [5, 5, 5, 5])],
+    "profile": {"sector": "Capital Goods"},
+}
+
+
+class Fake:
+    def __init__(self, data): self.d = data
+    def fetch(self, isin, name, **p): return self.d.get(name + ("?" + "&".join(f"{k}={v}" for k, v in p.items()) if p else ""))
+
+
+def verdict(change=None, pledge=None, today=TODAY):
+    d = copy.deepcopy(GOOD)
+    if change: change(d)
+    return judge("DEMO", S.full_facts(Fake(d), "INE0", pledge), L, today)
+
+
+def ratio(name, v):
+    def f(d): next(r for r in d["key-ratios"] if r["name"] == name)["company_value"] = v
+    return f
+
+
+def liabilities(v):
+    def f(d): d["balance-sheet?type=consolidated"]["history"][0]["total_liability"] = v
+    return f
+
+
+class Team(unittest.TestCase):
+    def test_periods(self):
+        for t, want in {"Mar 2026": (2026, 3), "Mar'26": (2026, 3), "31-03-2026": (2026, 3), "2026-03-31": (2026, 3), "FY26": (2026, 3), "Q2 FY27": (2026, 9),
+                        "Q3FY2027": (2026, 12), "31 March 2026": (2026, 3), "TTM": None, "2026-13": None, None: None}.items():
+            self.assertEqual(S.period(t), want, t)
+
+    def test_good_company_is_strong_and_history_order_does_not_matter(self):
+        self.assertEqual(verdict()["verdict"], "Strong")
+        def flip(d):
+            for r in d["income-statement?type=consolidated&time_period=quarterly"]["income_statement"]: r["history"].reverse()
+        self.assertEqual(verdict(flip), verdict())
+
+    def test_blocks(self):
+        self.assertEqual(verdict(pledge=35)["verdict"], "Weak")
+        self.assertEqual(verdict(today=date(2027, 6, 1))["verdict"], "No data")
+        self.assertEqual(verdict(liabilities(1200))["verdict"], "Okay")
+        self.assertEqual(verdict(ratio("ROCE", None))["verdict"], "Okay")  # missing evidence never gives Strong
+        self.assertEqual(verdict(lambda d: d.pop("profile"))["verdict"], "No data")
+        self.assertEqual(verdict(lambda d: d.clear())["verdict"], "No data")
+
+    def test_loss_and_two_weak(self):
+        def loss(d):
+            d["income-statement?type=consolidated&time_period=quarterly"]["income_statement"][2]["history"][0]["value"] = -5
+            ratio("ROCE", 3)(d)
+        self.assertEqual(verdict(loss)["verdict"], "Weak")
+
+    def test_bank_rules_ignore_debt(self):
+        def bank(d):
+            d["profile"]["sector"] = "Private Banks"
+            liabilities(1500)(d)
+            d["key-ratios"].append(dict(name="ROA", company_value=1.4, sector_value=1))
+        self.assertEqual(verdict(bank)["votes"]["balance"]["verdict"], "good")
+
+    def test_valuation_math(self):
+        s = verdict()["scenario"]
+        g = (420 / 240) ** (1 / 3)
+        self.assertEqual(s["base"], round(100 * (g ** 3 / 1.12 ** 3 - 1)))
+        self.assertTrue(s["low"] < s["base"] < s["high"])
+
+    def test_ttm_needs_all_quarters(self):
+        # Apr-Sep 2025 = 4200 - 1150 - 1100 = 1950, worked out without last year's quarters
+        q, y = {(2026, 9): 1300, (2026, 6): 1200, (2026, 3): 1150, (2025, 12): 1100}, {(2026, 3): 4200, (2025, 3): 3600}
+        self.assertEqual(S.versus_last_year(q, y)[:2], (2500, 1950))
+        self.assertEqual(S.versus_last_year({**q, (2025, 9): 1000}, y)[:2], (1300, 1000))
+        self.assertEqual(S.versus_last_year({(2026, 3): 1}, y)[:2], (4200, 3600))
+        self.assertIsNone(S.versus_last_year(q, {(2025, 3): 3600}))
+        self.assertIsNone(S.ttm({(2026, 9): 1, (2026, 6): 1, (2025, 12): 1, (2025, 9): 1}))
+
+    def test_finder(self):
+        f = S.full_facts(Fake(GOOD), "INE0")
+        self.assertEqual(f["market_cap_cr"], 30 * 465)
+        self.assertIsNone(stock_finder(f, L))
+        self.assertEqual(stock_finder(dict(f, market_cap_cr=500), L), "small company")
+        self.assertEqual(low_returns(dict(f, roce=5, roe=5), L), "returns too low")
+
+    def test_standalone_fallback(self):
+        d = {k.replace("consolidated", "standalone"): v for k, v in GOOD.items()}
+        self.assertEqual(judge("DEMO", S.full_facts(Fake(d), "INE0"), L, TODAY)["accounts"], "standalone")
+
+    def test_finder_run_and_page(self):
+        rows, funnel = run.find(Fake(GOOD), {"DEMO": ("INE0", "<b>Demo</b>")}, L, {})
+        self.assertEqual(funnel, {"sent to the team": 1})
+        html = run.page(dict(made_at="x", mode="find", source="y", funnel=funnel, stocks=rows))
+        self.assertNotIn("<b>Demo", html)
+        with self.assertRaises(S.Stop):
+            run.find(Fake({}), {f"D{i}": ("INE0", "") for i in range(30)}, L, {})
+
+    def test_universe_keeps_only_company_shares(self):
+        base = dict(segment="NSE_EQ", instrument_type="EQ", name="n")
+        rows = [dict(base, trading_symbol="A", isin="INE1"), dict(base, trading_symbol="ETF", isin="INF1"), dict(base, trading_symbol="F", isin="INE2", segment="NSE_FO")]
+        self.assertEqual(list(S.pick_companies(rows)), ["A"])
+
+
+class Client(unittest.TestCase):
+    def api(self, answers):
+        self.calls = []
+        def get(url, headers):
+            self.calls.append(url); a = answers.pop(0)
+            if isinstance(a, int): raise urllib.error.HTTPError(url, a, "x", {}, io.BytesIO())
+            return json.dumps(a).encode()
+        return S.Upstox(L, ":memory:", get, lambda s: None)
+
+    def setUp(self):
+        p = mock.patch.dict(os.environ, UPSTOX_ANALYTICS_TOKEN="not-real"); p.start(); self.addCleanup(p.stop)
+
+    def test_retry_then_cache(self):
+        a = self.api([429, {"status": "success", "data": [1]}])
+        self.assertEqual([a.fetch("I", "key-ratios"), a.fetch("I", "key-ratios")], [[1], [1]])
+        self.assertEqual(len(self.calls), 2)
+
+    def test_bad_token_stops_and_missing_stock_does_not(self):
+        with self.assertRaises(S.Stop) as e: self.api([401]).fetch("I", "x")
+        self.assertNotIn("not-real", str(e.exception))
+        self.assertIsNone(self.api([404]).fetch("I", "x"))
+
+    def test_outage_is_not_cached(self):
+        a = self.api([500] * 4 + [{"status": "success", "data": [2]}])
+        with self.assertRaises(S.Stop): a.fetch("I", "x")
+        self.assertEqual(a.fetch("I", "x"), [2])
+
+
+if __name__ == "__main__":
+    unittest.main()

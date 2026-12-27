@@ -1,0 +1,5 @@
+.env
+data/
+out/
+pledge.csv
+__pycache__/

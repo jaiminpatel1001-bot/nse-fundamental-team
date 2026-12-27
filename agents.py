@@ -1,0 +1,144 @@
+"""Fixed rules, no AI. Every agent returns (verdict, [reasons]); verdict is good / mixed / weak / no data."""
+from calendar import monthrange
+from datetime import date
+
+from source import growth, pct, versus_last_year
+
+
+def grade(checks):
+    """checks: 1 good, 0 middle, -1 weak, None unknown."""
+    if -1 in checks:
+        return "weak"
+    if None in checks:
+        return "no data" if all(c is None for c in checks) else "mixed"
+    return "good" if all(c == 1 for c in checks) else "mixed"
+
+
+def band(v, good, weak, text, high_is_good=True):
+    if v is None:
+        return None, text.format("not available")
+    s = 1 if high_is_good else -1
+    return (1 if v * s >= good * s else -1 if v * s < weak * s else 0), text.format(f"{v:.1f}")
+
+
+def results_analyst(f, L):
+    sales, profit = versus_last_year(f["q_sales"], f["y_sales"]), versus_last_year(f["q_profit"], f["y_profit"])
+    s, p = pct(sales), pct(profit)
+    if not profit or s is None:
+        return "no data", ["Sales or profit for the same months last year not available"]
+    why = [f"Sales {s:+.1f}% on the same time last year ({sales[2]})"]
+    if f["q_profit"][max(f["q_profit"])] <= 0:
+        return "weak", why + ["Latest quarter is a loss"]
+    why.append(f"Profit {p:+.1f}% on the same time last year" if p is not None else "Profit growth not measurable: loss last year")
+    checks = [1 if s >= L["sales_growth_good"] else 0, 1 if p is not None and p >= L["profit_growth_good"] else 0]
+    if s < 0 and p is not None and p < 0:
+        checks.append(-1)
+    op = versus_last_year(f["q_op"], f["y_op"])
+    if not f["financial"] and op and sales[0] > 0:
+        m = 100 * (op[0] / sales[0] - op[1] / sales[1])
+        why.append(f"Operating margin (Upstox figure) {m:+.1f} points in a year")
+        checks.append(0 if m < -L["margin_fall_max"] else 1)
+    if (g := growth(f["y_sales"], 36)) is not None:
+        why.append(f"3-year sales growth {100 * ((1 + g / 100) ** (1 / 3) - 1):+.1f}% a year")
+    return grade(checks), why
+
+
+def balance_sheet_analyst(f, L):
+    if f["financial"] is None:
+        return "no data", ["Sector not available, so the right rules (company or bank) cannot be chosen"]
+    if f["financial"]:
+        got = [band(f["roe"], L["bank_roe_good"], L["bank_roe_weak"], "ROE {}"), band(f["roa"], L["bank_roa_good"], L["bank_roa_weak"], "ROA {}")]
+        return grade([g[0] for g in got]), ["Bank/finance rules used (liabilities and ROCE not judged). Bad loans are not checked"] + [g[1] for g in got]
+    years = sorted(set(f["y_cash"]) & set(f["y_profit"]))[-3:]
+    profit = sum(f["y_profit"][y] for y in years)
+    conv = sum(f["y_cash"][y] for y in years) / profit if len(years) == 3 and profit > 0 else None
+    last = max(f["assets"].keys() & f["liabilities"].keys(), default=None)
+    equity = f["assets"][last] - f["liabilities"][last] if last else None
+    if equity is not None and equity <= 0:
+        return "weak", ["Liabilities are more than assets"]
+    got = [band(f["roce"], L["roce_good"], L["roce_weak"], "ROCE {}"),
+           band(f["liabilities"][last] / equity if last else None, L["liabilities_equity_good"], L["liabilities_equity_weak"], "All liabilities to equity {} (Upstox gives no separate debt figure)", False),
+           band(conv, L["cash_conversion_good"], L["cash_conversion_weak"], "Cash earned per rupee of profit, 3 years: {}")]
+    return grade([g[0] for g in got]), [g[1] for g in got]
+
+
+def ownership_analyst(f, L):
+    pl = f["pledge"]
+    why = [f"Pledged: {pl:.1f}% of promoter holding" if pl is not None else "Pledge not checked"]
+    if pl is not None and pl > L["pledge_block"]:
+        return "weak", why
+
+    def move(s):  # oldest to newest quarter that Upstox sends, normally four quarters
+        return s[max(s)] - s[min(s)] if len(s) > 1 else None
+    pro, fii, dii = move(f["promoter"]), move(f["fii"]), move(f["dii"])
+    why += [f"{n} {v:+.1f} points over the quarters available" for n, v in (("Promoters", pro), ("FII", fii), ("DII", dii)) if v is not None]
+    if pro is None and fii is None and dii is None:
+        return "no data", why + ["Shareholding history not available"]
+    if pro is not None and pro <= -L["promoter_fall_weak"]:
+        return "weak", why
+    steady = pro is None or pro >= -0.5  # None: companies without promoters are not punished
+    known = fii is not None and dii is not None
+    return ("good" if steady and known and fii + dii >= L["institution_rise_good"] else "mixed"), why
+
+
+def valuation_analyst(f, L):
+    """Low/base/high change versus today's price, from stated assumptions. Not a price target."""
+    pe, spe, g3 = f["pe"], f["sector_pe"], growth(f["y_profit"], 36)
+    if not pe or pe <= 0 or not spe or spe <= 0 or g3 is None or g3 <= -100:
+        return "no data", ["PE, sector PE or 3-year profit growth not available (or a loss)"], None
+    n, need = L["valuation_years"], 1 + L["valuation_required_return"] / 100
+    g = min(100 * ((1 + g3 / 100) ** (1 / 3) - 1), L["valuation_growth_cap"])
+    cases = {"low": (g - abs(g) / 2, 0.8 * min(pe, spe)), "base": (g, min(pe, spe)), "high": (g, max(pe, spe))}
+    out = {k: round(100 * ((1 + a / 100) ** n * b / pe / need ** n - 1)) for k, (a, b) in cases.items()}
+    why = [f"PE {pe:.1f}, sector {spe:.1f}"] + [f"{k}: {out[k]:+d}% vs today, if profit grows {a:.0f}% a year for {n} years and PE ends at {b:.0f}" for k, (a, b) in cases.items()]
+    return ("good" if out["base"] >= 0 else "weak" if out["high"] < 0 else "mixed"), why, out
+
+
+def fundamental_head(f, votes, L, today=None):
+    """Strong / Okay / Weak / No data. Results and balance sheet are compulsory evidence."""
+    v = {k: x[0] for k, x in votes.items()}
+    if "no data" in (v["results"], v["balance"]):
+        return "No data", ["Results or balance sheet evidence is missing"]
+    y, m = max(f["q_profit"])
+    age = ((today or date.today()) - date(y, m, monthrange(y, m)[1])).days
+    if age > L["results_max_age_days"]:
+        return "No data", [f"Latest results are {age} days old"]
+    if f["pledge"] is not None and f["pledge"] > L["pledge_block"]:
+        return "Weak", [f"Pledge above {L['pledge_block']}%"]
+    weak = [k for k in v if v[k] == "weak"]
+    if len(weak) >= 2:
+        return "Weak", ["Weak on: " + ", ".join(weak)]
+    if v["results"] == v["balance"] == "good" and not weak:
+        return "Strong", ["Results and balance sheet both good, nothing weak"]
+    return "Okay", [("Weak on: " + weak[0]) if weak else "Not good enough on both results and balance sheet"]
+
+
+def stock_finder(f, L):
+    """Second cut over all of NSE. Returns None when the stock should go to the full team, else why not."""
+    if f["market_cap_cr"] is None:
+        return "no profit or missing quarters"
+    if f["market_cap_cr"] < L["min_market_cap_cr"]:
+        return "small company"
+    s, p = pct(versus_last_year(f["q_sales"], f["y_sales"])), pct(versus_last_year(f["q_profit"], f["y_profit"]))
+    if s is None or p is None:
+        return "last year not available or a loss"
+    if s < L["sales_growth_good"] or p < L["profit_growth_good"]:
+        return "growth too low"
+    return None
+
+
+def low_returns(f, L):
+    """Checked first because it needs one call. ROCE does not suit banks, ROE does."""
+    if f["roce"] is None and f["roe"] is None:
+        return "no data"
+    return "returns too low" if (f["roce"] or 0) < L["roce_good"] and (f["roe"] or 0) < L["bank_roe_good"] else None
+
+
+def judge(symbol, f, L, today=None):
+    votes = {"results": results_analyst(f, L), "balance": balance_sheet_analyst(f, L), "ownership": ownership_analyst(f, L)}
+    *val, scenario = valuation_analyst(f, L)
+    votes["valuation"] = tuple(val)
+    verdict, why = fundamental_head(f, votes, L, today)
+    return dict(symbol=symbol, verdict=verdict, why=why, sector=f["sector"], accounts=f["kind"], market_cap_cr=f["market_cap_cr"] and round(f["market_cap_cr"]),
+                results_of="%d-%02d" % max(f["q_profit"]) if f["q_profit"] else None, scenario=scenario,
+                votes={k: dict(verdict=a, why=b) for k, (a, b) in votes.items()})
