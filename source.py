@@ -65,7 +65,7 @@ class Upstox:
                 return body.get("data") or None
             except urllib.error.HTTPError as e:
                 if e.code in (401, 403):
-                    raise Stop(f"Upstox refused the token (HTTP {e.code}). Create a new Analytics Token and check your plan.")
+                    raise Stop(f"Upstox refused the token (HTTP {e.code}). Check that it was copied fully and has not expired. Upstox allows one per account, so if you make a new one, update every program that uses it.")
                 if e.code in (400, 404, 422):
                     return None
                 error = f"HTTP {e.code}"
