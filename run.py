@@ -57,7 +57,7 @@ def emerging(api, uni, L, pledge, themes):
     """Themes and sectors whose sales are speeding up, and the smaller fast companies inside them."""
     groups, seen, value = {}, {}, {}
     for i, (s, (isin, _)) in enumerate(sorted(uni.items()), 1):
-        p = api.fetch(isin, "profile") or {}
+        p = source.profile(api, isin)
         tags = theme_scout(p.get("company_profile"), themes)
         accounts = source.income(api, isin)
         speed = sales_speed(accounts, L)

@@ -6,6 +6,10 @@ ROOT = Path(__file__).resolve().parent
 API = "https://api.upstox.com/v2/fundamentals/"
 UNIVERSE = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
 MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+SAME_SECTOR = {"Banks": "Bank", "IT-Software": "IT - Software", "Auto Ancillaries": "Auto Ancillary", "Automobiles": "Automobile", "Defence": "Aerospace & Defence",
+               "Stock Broking": "Stock/ Commodity Brokers", "e-Commerce": "E-Commerce/App based Aggregator", "Capital Goods - Electrical Equipment": "Electric Equipment",
+               "Hotels & Restaurants": "Hotel", "Cement": "Construction Materials", "Telecom-Service": "Telecommunication", "Castings": "Castings, Forgings & Fasteners",
+               "Forgings": "Castings, Forgings & Fasteners", "Steel": "Steel & Iron Products"}  # Upstox names one sector in two ways
 FINANCIAL = ("bank", "financ", "nbfc", "insurance", "lending")
 
 
@@ -163,6 +167,11 @@ def ratios(api, isin):
     return dict(pe=ratio(k, "pe")[0], pb=ratio(k, "pb")[0], roe=ratio(k, "roe")[0], roce=ratio(k, "roce")[0], roa=ratio(k, "roa")[0], npa=ratio(k, "netnpa")[0])
 
 
+def profile(api, isin):
+    p = api.fetch(isin, "profile") or {}
+    return dict(p, sector=SAME_SECTOR.get(p.get("sector"), p.get("sector")))
+
+
 def income(api, isin):
     for kind in ("consolidated", "standalone"):  # many companies have no subsidiaries, so no consolidated accounts
         q = (api.fetch(isin, "income-statement", type=kind, time_period="quarterly") or {}).get("income_statement")
@@ -170,7 +179,10 @@ def income(api, isin):
             break
     y = (api.fetch(isin, "income-statement", type=kind, time_period="yearly") or {}).get("income_statement")
     names = dict(sales="revenue", op="operating profit", profit="net profit")
-    return dict(kind=kind, **{f"q_{k}": series(q, n) for k, n in names.items()}, **{f"y_{k}": series(y, n) for k, n in names.items()})
+    f = dict(kind=kind, **{f"q_{k}": series(q, n) for k, n in names.items()}, **{f"y_{k}": series(y, n) for k, n in names.items()})
+    if len(f["q_sales"]) > 1 and len(set(f["q_sales"].values()) & set(f["y_sales"].values())) > 1:  # seen for insurers: whole years labelled as quarters
+        f.update(q_sales={}, q_op={}, q_profit={})
+    return f
 
 
 def market_cap(f):
@@ -189,7 +201,7 @@ def full_facts(api, isin, pledge=None, sector_pe=None):
              assets={p: v for r in sheet if (p := period(r.get("period"))) and (v := num(r.get("total_asset"))) is not None},
              liabilities={p: v for r in sheet if (p := period(r.get("period"))) and (v := num(r.get("total_liability"))) is not None},
              promoter=series(hold, "promoters"), fii=series(hold, "fii"), dii={p: mf[p] + other[p] for p in mf.keys() & other.keys()},
-             sector=(api.fetch(isin, "profile") or {}).get("sector"), pledge=pledge)
+             sector=profile(api, isin)["sector"], pledge=pledge)
     f["sector_pe"] = (sector_pe or {}).get(f["sector"])
     both = f["assets"].keys() & f["liabilities"].keys()
     if f["market_cap_cr"] is None and f["pb"] and both:  # loss-making companies have no PE, so use price to book
@@ -220,14 +232,15 @@ def versus_last_year(q, y):
     last = max(q)
     if back(last, 12) in q:
         return q[last], q[back(last, 12)], "latest quarter"
-    if last[1] == 3:
+    end = max(y)[1] if y else 3  # month in which the company's year ends, mostly March
+    if last[1] == end:
         return (y[last], y[back(last, 12)], "full year") if last in y and back(last, 12) in y else None
-    n = (last[1] - 3) % 12 // 3  # quarters finished since March
+    n = (last[1] - end) % 12 // 3  # quarters finished since the year ended
     year_end = back(last, 3 * n)
     vals = [q.get(back(last, 3 * i)) for i in range(4)]
-    if last[1] % 3 or None in vals or year_end not in y:
+    if (last[1] - end) % 3 or None in vals or year_end not in y:
         return None
-    return sum(vals[:n]), y[year_end] - sum(vals[n:]), f"{3 * n} months since March"
+    return sum(vals[:n]), y[year_end] - sum(vals[n:]), f"{3 * n} months since {list(MONTHS)[end - 1].title()}"
 
 
 def pct(pair):

@@ -80,6 +80,8 @@ To add a theme, add a line to `themes.json` with the words to look for. Avoid si
 - Upstox gives no separate debt figure, so all liabilities (suppliers included) are compared with equity.
 - Upstox gives no pledge. Put `symbol,pledge_pct` rows in `pledge.csv`; without it every stock says "Pledge not checked".
 - Market cap is PE x last four quarters' profit, so loss-making companies are skipped by the finder.
+- Insurance companies give No data: Upstox sends whole years labelled as quarters for them.
+- A group's PEG below half the good limit is shown with a "?", because a very low profit three years ago makes it look too cheap.
 - ASM/GSM, auditor remarks, and related-party deals are not checked.
 - Upstox's standard limit is 2,000 calls in 30 minutes, shared by every program on the account, so this one makes a call every 1.5 seconds (1,200 in 30 minutes) and leaves the rest. A first full `find` can take 2 to 3 hours.
 

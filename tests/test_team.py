@@ -138,6 +138,8 @@ class Team(unittest.TestCase):
         self.assertEqual(S.versus_last_year(q, y)[:2], (2500, 1950))
         self.assertEqual(S.versus_last_year({**q, (2025, 9): 1000}, y)[:2], (1300, 1000))
         self.assertEqual(S.versus_last_year({(2026, 3): 1}, y)[:2], (4200, 3600))
+        # year ends in December: Jan-Sep 2026 = 3650, Jan-Sep 2025 = 4200 - 1100
+        self.assertEqual(S.versus_last_year(q, {(2025, 12): 4200, (2024, 12): 3600}), (3650, 3100, "9 months since Dec"))
         self.assertIsNone(S.versus_last_year(q, {(2025, 3): 3600}))
         self.assertIsNone(S.ttm({(2026, 9): 1, (2026, 6): 1, (2025, 12): 1, (2025, 9): 1}))
 
@@ -147,6 +149,10 @@ class Team(unittest.TestCase):
         self.assertIsNone(stock_finder(f, L))
         self.assertEqual(stock_finder(dict(f, market_cap_cr=500), L), "small company")
         self.assertEqual(low_returns(dict(f, roce=5, roe=5), L), "returns too low")
+
+    def test_years_labelled_as_quarters_are_dropped(self):
+        def broken(d): d["income-statement?type=consolidated&time_period=quarterly"]["income_statement"] = [row(n, Q, v) for n, v in (("revenue", [4200, 3600, 3000, 2600]), ("net_profit", [420, 350, 290, 240]))]
+        self.assertEqual(verdict(broken)["verdict"], "No data")
 
     def test_standalone_fallback(self):
         d = {k.replace("consolidated", "standalone"): v for k, v in GOOD.items()}
