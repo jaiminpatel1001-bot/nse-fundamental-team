@@ -4,6 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 API = "https://api.upstox.com/v2/fundamentals/"
+NEWS = "https://api.upstox.com/v2/news?"
 UNIVERSE = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
 MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
 SAME_SECTOR = {"Banks": "Bank", "IT-Software": "IT - Software", "Auto Ancillaries": "Auto Ancillary", "Automobiles": "Automobile", "Defence": "Aerospace & Defence",
@@ -55,7 +56,7 @@ class Upstox:
         self.db.commit()
         return data
 
-    def _download(self, path):
+    def _download(self, path, base=API):
         head = {"Authorization": "Bearer " + token()}
         for attempt in range(4):
             wait = self.limits["seconds_between_calls"] - (time.monotonic() - self.last)
@@ -63,7 +64,7 @@ class Upstox:
                 self.sleep(wait)
             self.last = time.monotonic()
             try:
-                body = json.loads(self.get(API + path, head))
+                body = json.loads(self.get(base + path, head))
                 if not isinstance(body, dict) or body.get("status") != "success":
                     raise Stop(f"Unexpected answer from Upstox for {path}")
                 return body.get("data") or None
@@ -78,6 +79,20 @@ class Upstox:
             if attempt < 3:
                 self.sleep(20 * (attempt + 1))
         raise Stop(f"Upstox did not answer after 4 tries ({error}). Finished stocks are saved; run again to continue.")
+
+
+def news(api, isins):
+    """{isin: articles of the last 7 days}; never cached. Upstox takes 30 stocks a call and gives 100 articles a page."""
+    out = {}
+    for i in range(0, len(isins), 30):
+        for page in range(1, 101):
+            got = api._download(urllib.parse.urlencode(dict(category="instrument_keys", page_number=page, page_size=100,
+                                                            instrument_keys=",".join("NSE_EQ|" + x for x in isins[i:i + 30]))), NEWS) or {}
+            for key, items in got.items():
+                out.setdefault(key.split("|")[-1], []).extend(items)
+            if sum(map(len, got.values())) < 100:
+                break
+    return out
 
 
 def universe(get=http_get):

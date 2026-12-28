@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import gateway, run, source as S
-from agents import group_value, judge, low_returns, peg_ratio, sector_demand_analyst, stock_finder, theme_scout
+from agents import group_value, judge, low_returns, news_watcher, peg_ratio, sector_demand_analyst, stock_finder, theme_scout
 
 L = json.loads((S.ROOT / "limits.json").read_text())
 TODAY = date(2026, 12, 27)
@@ -249,6 +249,17 @@ class Client(unittest.TestCase):
 
     def setUp(self):
         p = mock.patch.dict(os.environ, UPSTOX_ANALYTICS_TOKEN="not-real"); p.start(); self.addCleanup(p.stop)
+
+    def test_news(self):
+        def art(t, link="https://x.example/a"): return dict(heading=t, article_link=link, published_time=1)
+        kinds = lambda sym, name, *t: [n["kind"] for n in news_watcher(sym, name, [art(x) for x in t])]
+        self.assertEqual(kinds("ABK", "BANK OF ALPHA", "Bank of Alpha cyber fraud: money returned", "Bank of Beta fraud found", "Stocks to watch: Bank of Alpha fraud"), ["risk", "info"])
+        self.assertEqual(kinds("DEMO", "DEMO INDIA LIMITED", "Demo bags order worth 5 crore", "Demo shares jump", "Demo to consider bonus issue"), ["good", "info", "watch"])
+        self.assertEqual(news_watcher("DEMO", "DEMO LTD", [art("Demo fraud", "javascript:alert(1)")]), [])
+        page = lambda n: dict(status="success", data={"NSE_EQ|INE0": [art(str(i)) for i in range(n)]})
+        self.assertEqual(len(S.news(self.api([page(100), page(3)]), ["INE0"])["INE0"]), 103)
+        rows = [dict(symbol="DEMO", name="Demo", isin="INE0", verdict="Strong")]
+        self.assertEqual(run.add_news(self.api([403]), rows), rows)
 
     def test_retry_then_cache(self):
         a = self.api([429, {"status": "success", "data": [1]}])

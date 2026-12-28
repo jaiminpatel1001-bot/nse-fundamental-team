@@ -223,6 +223,32 @@ def emerging_player_finder(speed, groups, L):
     return bool(live and speed[1] is not None and speed[0] >= L["player_growth_good"] and speed[0] - speed[1] >= L["group_speed_up"] and round(speed[0], 1) > min(live))
 
 
+ROUNDUP = re.compile(r"nifty|sensex|stocks to watch|market wrap|top (gainers|losers)|52-week|all-time high|stock market|worst-performing|best-performing", re.I)
+NEWS_KINDS = [(kind, re.compile(rf"\b({words})\b", re.I)) for kind, words in (
+    ("risk", r"frauds?|scam|cyber\w*|resign\w*|steps? down|quits?|auditor|probe|raids?|arrest\w*|penalt\w+|fined|show[- ]cause|(tax|gst) (demand|notice)|downgrad\w+|default\w*|insolvency|bankruptcy|pledg\w+|recalls?|bans?|banned"),
+    ("watch", r"results?|q[1-4]|board meeting|stake|block deal|bonus|stock split|buyback|qip|rights issue|merger|demerger|acqui\w+|invests?|dividend"),
+    ("good", r"(bags?|wins?|secures?|receives?|gets?) .*(orders?|contracts?|projects?)|approval|upgrad\w+|commission\w*|new plant|capacity"))]
+
+
+def news_watcher(symbol, name, articles):
+    """Labels headlines by fixed words. It never changes a verdict. Market round-ups are left out."""
+    words = [w for w in re.findall(r"[\w&'-]+", name.upper()) if w not in ("THE", "LTD", "LIMITED", "CO", "COMPANY", "CORP", "CORPORATION")]
+    short = words[:3 if words[1:2] == ["OF"] else 2]
+    if len(short) == 2 and short[1] in ("INDIA", "INDUSTRIES"):  # headlines drop these
+        short = short[:1]
+    about = re.compile(rf"(?<!\w)({re.escape(symbol)}|(?i:{re.escape(' '.join(short))}))(?!\w)") if short else re.compile(rf"\b{re.escape(symbol)}\b")
+    out, seen = [], set()
+    for a in sorted(articles, key=lambda a: -(a.get("published_time") or 0)):
+        title, link = " ".join((a.get("heading") or "").split()), a.get("article_link") or ""
+        if not title or title in seen or ROUNDUP.search(title) or not link.startswith("https://"):
+            continue
+        seen.add(title)
+        # a headline that does not name this company may be about another one, so it gets no label
+        kind = next((k for k, words in NEWS_KINDS if words.search(title)), "info") if about.search(title) else "info"
+        out.append(dict(kind=kind, title=title, link=link, at=a.get("published_time")))
+    return out
+
+
 def judge(symbol, f, L, today=None):
     votes = {"results": results_analyst(f, L), "balance": balance_sheet_analyst(f, L), "ownership": ownership_analyst(f, L)}
     *val, scenario = valuation_analyst(f, L)

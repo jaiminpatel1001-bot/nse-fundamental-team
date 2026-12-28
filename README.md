@@ -2,7 +2,7 @@
 
 Named in honour of the investor Charlie Munger; not connected to him, his family or his companies.
 
-Nine agents that read company accounts for NSE stocks. Fixed rules, no AI cost, no orders.
+Ten agents that read company accounts for NSE stocks. Fixed rules, no AI cost, no orders.
 
 > **Personal use only.** This is the owner's private study tool. It is not investment advice or a recommendation to anyone, and its results are not published here. The verdicts are labels from fixed rules, not buy, sell or hold calls.
 
@@ -17,6 +17,7 @@ Nine agents that read company accounts for NSE stocks. Fixed rules, no AI cost, 
 | Theme Scout | Reads each company's business description and tags it: nuclear, aerospace and defence, semiconductor and others in `themes.json` |
 | Sector Demand Analyst | Finds themes and sectors where sales are rising and speeding up, with the PE and PEG of each group's middle company |
 | Emerging Player Finder | Smaller companies (₹1,000 to 20,000 crore) growing 25%+ and faster than their group's middle company and their own last year |
+| News Watcher | Headlines of the last 7 days for every judged stock, from the Upstox News API, marked risk, watch or good by fixed words, with the link. Never changes a verdict |
 
 Strong needs good results **and** a good balance sheet, with nothing weak. Results over 155 days old or missing evidence give No data. Pledge above 20% gives Weak.
 The limits in `limits.json` are the builder's starting values and are not backtested. Edit them there.
@@ -69,7 +70,7 @@ To add a theme, add a line to `themes.json` with the words to look for. Avoid si
 
 ## Limits you must know
 
-- Emerging stages measure sales already reported. They do not predict demand, and order books, government policy and news are not read.
+- Emerging stages measure sales already reported. They do not predict demand, and order books and government policy are not read, and news never changes a stage or a verdict.
 - PEG uses past profit growth, not a forecast. Losses and shrinking profit have no PEG, and growth above 40% a year is never graded good, because a low starting year makes PEG look too cheap. PE can be up to 7 days old (`cache_days`).
 - A group's PE and PEG leave out companies without one, companies with sales under ₹100 crore, and groups with fewer than 3 usable companies.
 - A sector's PE is that of its middle company in our own last `emerging` run (whole NSE or a `--file` list, not a `--limit` trial) (kept 30 days), because Upstox's sector PE is not usable (it gave 1.4 for IT). Until that run there is no low/base/high range, and PEG alone decides.
@@ -82,12 +83,13 @@ To add a theme, add a line to `themes.json` with the words to look for. Avoid si
 - Market cap is PE x last four quarters' profit, so loss-making companies are skipped by the finder.
 - Insurance companies give No data: Upstox sends whole years labelled as quarters for them.
 - A group's PEG below half the good limit is shown with a "?", because a very low profit three years ago makes it look too cheap.
+- News covers only what Upstox publishes, in the last 7 days. Company filings on NSE and BSE and result dates are not read. Labels come from words in the headline and can be wrong, so open the link.
 - ASM/GSM, auditor remarks, and related-party deals are not checked.
 - Upstox's standard limit is 2,000 calls in 30 minutes, shared by every program on the account, so this one makes a call every 1.5 seconds (1,200 in 30 minutes) and leaves the rest. A first full `find` can take 2 to 3 hours.
 
 ## Design choices
 
-Upstox was chosen over NSE's website (no documented download API) and paid data vendors (extra cost). The team idea comes from an "AI Wall Street desk" guide; its US filings, news and paper-trading parts were left out.
+Upstox was chosen over NSE's website (no documented download API) and paid data vendors (extra cost). The team idea comes from an "AI Wall Street desk" guide; its US filings and paper-trading parts were left out.
 
 The report page uses the [Tabler](https://github.com/tabler/tabler) style sheet (MIT), loaded from jsDelivr; without internet it still works with plainer styling.
 

@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 import source
-from agents import emerging_player_finder, group_value, judge, low_returns, peg_ratio, sales_speed, sector_demand_analyst, stock_finder, theme_scout
+from agents import emerging_player_finder, group_value, judge, low_returns, news_watcher, peg_ratio, sales_speed, sector_demand_analyst, stock_finder, theme_scout
 from source import ROOT, Stop
 
 ORDER = ["Strong", "Okay", "Weak", "No data"]
@@ -87,6 +87,16 @@ def emerging(api, uni, L, pledge, themes):
     return rows, out
 
 
+def add_news(api, rows):
+    """News is an extra: when it fails, the finished verdicts are still saved and the page says it is missing."""
+    try:
+        got = source.news(api, [r["isin"] for r in rows if r.get("isin")])
+    except Stop as e:
+        print(f"News left out: {e}")
+        return rows
+    return [dict(r, news=news_watcher(r["symbol"], r["name"], got.get(r["isin"], []))) if r.get("isin") else r for r in rows]
+
+
 def save(rows, mode, L, funnel=None, groups=None, trial=False, label=None):
     rows.sort(key=lambda r: (ORDER.index(r["verdict"]), -sum(v["verdict"] == "good" for v in r["votes"].values()), r["symbol"]))
     now = datetime.now().astimezone().isoformat(timespec="minutes")
@@ -145,16 +155,16 @@ def main(argv=None):
             syms = list(dict.fromkeys([x.upper().removeprefix("NSE:") for x in o.symbols] + (read_symbols(o.file) if o.file else [])))
             if not syms:
                 raise Stop("Give stock symbols or --file")
-            save(check(api, uni, syms, L, pledge, saved_sector_pe()), "check", L)
+            save(add_news(api, check(api, uni, syms, L, pledge, saved_sector_pe())), "check", L)
         elif o.cmd == "emerging":
             part, label = scope(uni, o)
             themes = json.loads((ROOT / "themes.json").read_text(encoding="utf-8"))
             rows, groups = emerging(api, part, L, pledge, themes)
-            save(rows, "emerging", L, groups=groups, trial=bool(o.limit), label=label)
+            save(add_news(api, rows), "emerging", L, groups=groups, trial=bool(o.limit), label=label)
         else:
             part, label = scope(uni, o)
             rows, funnel = find(api, part, L, pledge, saved_sector_pe())
-            save(rows, "find", L, funnel, trial=bool(o.limit), label=label)
+            save(add_news(api, rows), "find", L, funnel, trial=bool(o.limit), label=label)
     except (Stop, OSError) as e:
         sys.exit(f"STOPPED: {e}")
 
